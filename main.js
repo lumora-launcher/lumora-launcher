@@ -59,8 +59,10 @@ function defaultSettings() {
     gameDir: path.join(app.getPath('appData'), '.lumora'),
     showSnapshots: false,
     closeOnLaunch: true,
+    ramSaverOnLaunch: true,
     minimizeToTray: true,
     discordRpc: true,
+    discordClientId: '',
     language: '',
     receiveBetaUpdates: true,
     offlineSkinModel: 'classic', // 'classic' | 'slim'
@@ -172,12 +174,7 @@ function setupTray() {
         { type: 'separator' },
         {
           label: 'Launcher Penceresini Göster',
-          click: () => {
-            if (win) {
-              win.show();
-              win.focus();
-            }
-          }
+          click: () => ensureMainWindow()
         },
         {
           label: `Aktif Profil Klasörü (${activeInst ? activeInst.name : 'Varsayılan'})`,
@@ -206,7 +203,10 @@ function setupTray() {
     };
     updateMenu();
     tray.on('click', () => {
-      if (!win) return;
+      if (!win || win.isDestroyed()) {
+        ensureMainWindow();
+        return;
+      }
       if (win.isVisible()) {
         win.focus();
       } else {
@@ -219,15 +219,25 @@ function setupTray() {
   }
 }
 
-// Saf Node.js Discord IPC (Rich Presence) İstemcisi
+// Saf Node.js Discord IPC (Rich Presence) İstemcisi (Windows, Linux & macOS)
 // Discord Developer Portal'da (https://discord.com/developers/applications) "Lumora Launcher"
-// adında bir uygulama oluşturup "Application ID" değerini buraya yapıştırın.
-// Rich Presence > Art Assets kısmına "minecraft" adında bir görsel yükleyin.
-// Boş bırakılırsa Discord entegrasyonu sessizce devre dışı kalır.
+// uygulaması oluşturup Application ID'yi buraya veya Ayarlar > Discord Client ID alanına girebilirsiniz.
 const DISCORD_CLIENT_ID = '';
 let discordSocket = null;
 let discordReady = false;
 let lastDiscordState = null;
+
+function getDiscordIpcCandidates(pipeIndex) {
+  if (process.platform === 'win32') {
+    return [`\\\\?\\pipe\\discord-ipc-${pipeIndex}`];
+  }
+  const base = process.env.XDG_RUNTIME_DIR || process.env.TMPDIR || process.env.TMP || process.env.TEMP || '/tmp';
+  return [
+    path.join(base, `discord-ipc-${pipeIndex}`),
+    path.join(base, 'app', 'com.discordapp.Discord', `discord-ipc-${pipeIndex}`),
+    path.join(base, 'snap.discord', `discord-ipc-${pipeIndex}`)
+  ];
+}
 
 function encodeDiscordFrame(op, data) {
   const payload = Buffer.from(JSON.stringify(data), 'utf8');
@@ -239,17 +249,20 @@ function encodeDiscordFrame(op, data) {
 }
 
 function connectDiscordRpc(pipeIndex = 0) {
-  if (!DISCORD_CLIENT_ID || discordSocket || pipeIndex > 9) return;
-  if (!loadSettings().discordRpc) return;
+  const s = loadSettings();
+  const clientId = String(s.discordClientId || DISCORD_CLIENT_ID || '').trim();
+  if (!clientId || discordSocket || pipeIndex > 9) return;
+  if (!s.discordRpc) return;
 
-  const pipePath = `\\\\?\\pipe\\discord-ipc-${pipeIndex}`;
+  const candidates = getDiscordIpcCandidates(pipeIndex);
+  const pipePath = candidates.find((p) => process.platform === 'win32' || fs.existsSync(p)) || candidates[0];
   const sock = net.createConnection(pipePath);
   let connected = false;
 
   sock.once('connect', () => {
     connected = true;
     discordSocket = sock;
-    sock.write(encodeDiscordFrame(0, { v: 1, client_id: DISCORD_CLIENT_ID }));
+    sock.write(encodeDiscordFrame(0, { v: 1, client_id: clientId }));
   });
 
   sock.on('data', () => {
@@ -325,11 +338,25 @@ function setDiscordActivity(activity) {
   }
 }
 
-// ---------------- Pencere ----------------
+// ---------------- Pencere & RAM Tasarrufu ----------------
+let ramSaverActive = false;
+
+function ensureMainWindow() {
+  if (!win || win.isDestroyed()) {
+    createWindow();
+    return win;
+  }
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+  return win;
+}
+
 function createWindow() {
   const beta = isBetaChannel();
-  const iconPath = path.join(__dirname, 'assets', beta ? 'icon-beta.ico' : 'icon.ico');
-  const fallbackIcon = path.join(__dirname, 'assets', 'icon.ico');
+  const iconExt = process.platform === 'win32' ? 'ico' : 'png';
+  const iconPath = path.join(__dirname, 'assets', beta ? `icon-beta.${iconExt}` : `icon.${iconExt}`);
+  const fallbackIcon = path.join(__dirname, 'assets', `icon.${iconExt}`);
   const resolvedIcon = fs.existsSync(iconPath) ? iconPath : fallbackIcon;
   win = new BrowserWindow({
     width: 1160,
@@ -349,6 +376,9 @@ function createWindow() {
   });
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
   win.once('ready-to-show', () => win.show());
+  win.on('closed', () => {
+    win = null;
+  });
 }
 
 app.whenReady().then(() => {
@@ -361,10 +391,15 @@ app.whenReady().then(() => {
     startTimestamp: Date.now()
   });
 });
+app.on('activate', () => ensureMainWindow());
 app.on('before-quit', () => {
   isQuitting = true;
 });
-app.on('window-all-closed', () => app.quit());
+app.on('window-all-closed', () => {
+  // Oyun çalışırken RAM Tasarrufu modunda renderer penceresi kapatılır ama ana süreç açık kalır
+  if (gameRunning || ramSaverActive) return;
+  if (process.platform !== 'darwin') app.quit();
+});
 
 const send = (channel, payload) => {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
@@ -2951,10 +2986,22 @@ ipcMain.handle('game:launch', async (_e, s) => {
     launcher.on('download-status', (d) => send('game:download', d));
     launcher.on('arguments', () => {
       send('game:state', 'running');
-      if (mergedSettings.closeOnLaunch) setTimeout(() => win && win.hide(), 2500);
+      if (mergedSettings.ramSaverOnLaunch) {
+        ramSaverActive = true;
+        setTimeout(() => {
+          if (gameRunning && win && !win.isDestroyed()) {
+            win.destroy();
+            win = null;
+          }
+        }, 2000);
+      } else if (mergedSettings.closeOnLaunch) {
+        setTimeout(() => win && !win.isDestroyed() && win.hide(), 2500);
+      }
     });
     launcher.on('close', (code) => {
       gameRunning = false;
+      const wasRamSaved = ramSaverActive || !win || win.isDestroyed();
+      ramSaverActive = false;
       setDiscordActivity({
         details: 'Menüde Geziyor',
         state: 'Hazır',
@@ -2970,12 +3017,22 @@ ipcMain.handle('game:launch', async (_e, s) => {
           saveInstances(list);
         }
       }
-      send('game:state', 'closed');
-      send('game:log', { level: 'debug', msg: `Oyun kapandı (kod: ${code})` });
-      if (win && !win.isVisible()) win.show();
-
       const crashInfo = analyzeCrashLog(recentLogs, code, instanceDir);
-      if (crashInfo) send('game:crash', crashInfo);
+      if (wasRamSaved) {
+        const restoredWin = ensureMainWindow();
+        if (restoredWin) {
+          restoredWin.webContents.once('did-finish-load', () => {
+            send('game:state', 'closed');
+            send('game:log', { level: 'debug', msg: `Oyun kapandı (kod: ${code}) — RAM Tasarrufu penceresi yeniden açıldı.` });
+            if (crashInfo) send('game:crash', crashInfo);
+          });
+        }
+      } else {
+        send('game:state', 'closed');
+        send('game:log', { level: 'debug', msg: `Oyun kapandı (kod: ${code})` });
+        if (win && !win.isVisible()) win.show();
+        if (crashInfo) send('game:crash', crashInfo);
+      }
     });
 
     const proc = await launcher.launch(opts);
@@ -3427,27 +3484,51 @@ ipcMain.handle('instance:installDroppedFiles', async (_e, { instanceId, filePath
         metaChanged = true;
         installed.push({ file: baseName, kind: 'mod' });
       } else if (ext === '.zip') {
+        let isCfModpack = false;
         let isShader = false;
         try {
           const zip = new AdmZip(fp);
-          const entries = zip.getEntries();
-          isShader = entries.some((e) => {
-            const norm = String(e.entryName || '').replace(/\\/g, '/').toLowerCase();
-            return norm.startsWith('shaders/') || norm.includes('/shaders/');
-          });
+          const cfManifest = zip.getEntry('manifest.json');
+          if (cfManifest) {
+            const parsed = JSON.parse(zip.readAsText(cfManifest));
+            if (parsed && parsed.minecraft && Array.isArray(parsed.files)) {
+              isCfModpack = true;
+            }
+          }
+          if (!isCfModpack) {
+            const entries = zip.getEntries();
+            isShader = entries.some((e) => {
+              const norm = String(e.entryName || '').replace(/\\/g, '/').toLowerCase();
+              return norm.startsWith('shaders/') || norm.includes('/shaders/');
+            });
+          }
         } catch {
           isShader = /shader/i.test(baseName);
         }
-        const folder = isShader ? 'shaderpacks' : 'resourcepacks';
-        const kind = isShader ? 'shader' : 'resourcepack';
-        fs.copyFileSync(fp, path.join(instDir, folder, baseName));
-        meta[baseName] = {
-          title: baseName.replace(/\.zip$/i, ''),
-          versionNumber: '',
-          installedAt: Date.now()
-        };
-        metaChanged = true;
-        installed.push({ file: baseName, kind });
+
+        if (isCfModpack) {
+          const cfRes = await installCurseForgeArchive(fp);
+          newInstanceId = cfRes.instance.id;
+          installed.push({
+            file: baseName,
+            kind: 'curseforge',
+            instance: cfRes.instance,
+            downloadedCount: cfRes.downloadedCount,
+            totalFiles: cfRes.totalFiles,
+            manualDownloads: cfRes.manualDownloads || []
+          });
+        } else {
+          const folder = isShader ? 'shaderpacks' : 'resourcepacks';
+          const kind = isShader ? 'shader' : 'resourcepack';
+          fs.copyFileSync(fp, path.join(instDir, folder, baseName));
+          meta[baseName] = {
+            title: baseName.replace(/\.zip$/i, ''),
+            versionNumber: '',
+            installedAt: Date.now()
+          };
+          metaChanged = true;
+          installed.push({ file: baseName, kind });
+        }
       } else {
         skipped.push(baseName);
       }
@@ -3718,6 +3799,190 @@ ipcMain.handle('mods:doctor', (_e, { instanceId }) => {
     }
 
     return { ok: true, modsScanned: parsedMods.length, issues };
+  } catch (err) {
+    return { ok: false, error: err.message || String(err) };
+  }
+});
+
+// ---------------- CurseForge Modpack (.zip) İçe Aktarma ----------------
+async function resolveCurseForgeFileMeta(projectID, fileID) {
+  const endpoints = [
+    `https://api.curse.tools/v1/cf/mods/${projectID}/files/${fileID}`,
+    `https://api.curseforge.com/v1/mods/${projectID}/files/${fileID}`
+  ];
+  for (const url of endpoints) {
+    try {
+      const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' } });
+      if (!res.ok) continue;
+      const json = await res.json();
+      if (json && json.data) return json.data;
+    } catch {
+      // sonraki uç noktayı dene
+    }
+  }
+  return null;
+}
+
+async function installCurseForgeArchive(zipPath, customName = '') {
+  const zip = new AdmZip(zipPath);
+  const manifestEntry = zip.getEntry('manifest.json');
+  if (!manifestEntry) {
+    throw new Error('Geçersiz CurseForge paketi (manifest.json bulunamadı).');
+  }
+  const manifest = JSON.parse(zip.readAsText(manifestEntry));
+  if (!manifest || !manifest.minecraft) {
+    throw new Error('Geçersiz CurseForge manifest.json yapısı.');
+  }
+
+  const mcVersion = String(manifest.minecraft.version || '1.20.1').trim();
+  const loaders = Array.isArray(manifest.minecraft.modLoaders) ? manifest.minecraft.modLoaders : [];
+  const primaryLoader = loaders.find((l) => l && l.primary) || loaders[0] || null;
+  const loaderId = String((primaryLoader && primaryLoader.id) || '').toLowerCase();
+
+  let loader = 'vanilla';
+  let loaderVersion = '';
+  if (loaderId.startsWith('fabric-')) {
+    loader = 'fabric';
+    loaderVersion = loaderId.slice('fabric-'.length);
+  } else if (loaderId.startsWith('neoforge-')) {
+    loader = 'neoforge';
+    loaderVersion = loaderId.slice('neoforge-'.length);
+  } else if (loaderId.startsWith('forge-')) {
+    loader = 'forge';
+    loaderVersion = loaderId.slice('forge-'.length);
+  } else if (loaderId.startsWith('quilt-')) {
+    loader = 'quilt';
+    loaderVersion = loaderId.slice('quilt-'.length);
+  }
+
+  const packName = String(customName || manifest.name || path.basename(zipPath, '.zip') || 'CurseForge Modpack')
+    .trim()
+    .slice(0, 40);
+  const id = 'inst-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+  const inst = {
+    id,
+    name: packName,
+    mcVersion,
+    loader,
+    loaderVersion,
+    icon: loader === 'vanilla' ? 'fire' : loader,
+    ramMax: 0,
+    createdAt: Date.now(),
+    lastPlayed: 0,
+    playTimeMs: 0
+  };
+
+  const list = loadInstances();
+  list.unshift(inst);
+  saveInstances(list);
+
+  const instDir = getInstanceDir(id);
+  for (const sub of ['mods', 'resourcepacks', 'shaderpacks', 'config', 'saves', 'screenshots', 'backups']) {
+    fs.mkdirSync(path.join(instDir, sub), { recursive: true });
+  }
+
+  // 1) Overrides klasörünü çıkart
+  const overridesPrefix = String(manifest.overrides || 'overrides').replace(/^\/+|\/+$/g, '') + '/';
+  for (const entry of zip.getEntries()) {
+    if (entry.isDirectory) continue;
+    const normName = String(entry.entryName || '').replace(/\\/g, '/');
+    if (normName.startsWith(overridesPrefix)) {
+      const rel = normName.slice(overridesPrefix.length);
+      if (!rel) continue;
+      const safeRel = path.normalize(rel).replace(/^(\.\.(\/|\\|$))+/, '');
+      const dest = path.join(instDir, safeRel);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(dest, entry.getData());
+    }
+  }
+
+  // 2) Manifest dosyalarını indir (3. parti indirmeye kapalı modları manuel listeye topla)
+  const files = Array.isArray(manifest.files) ? manifest.files : [];
+  const queue = [...files];
+  const meta = loadModMetaFile(instDir);
+  const manualDownloads = [];
+  let done = 0;
+  let downloadedCount = 0;
+
+  const worker = async () => {
+    while (queue.length) {
+      const item = queue.shift();
+      const projectID = item && item.projectID;
+      const fileID = item && item.fileID;
+      if (!projectID || !fileID) {
+        done++;
+        send('game:progress', { type: 'curseforge', task: done, total: files.length });
+        continue;
+      }
+
+      const fileInfo = await resolveCurseForgeFileMeta(projectID, fileID);
+      const fileName =
+        (fileInfo && fileInfo.fileName && path.basename(fileInfo.fileName)) || `cf-${projectID}-${fileID}.jar`;
+      const isZipPack = /\.zip$/i.test(fileName);
+      const targetSub = isZipPack ? 'resourcepacks' : 'mods';
+      const dest = path.join(instDir, targetSub, fileName);
+
+      let dlUrl = (fileInfo && fileInfo.downloadUrl) || null;
+      if (!dlUrl && fileInfo && fileInfo.fileName) {
+        const major = Math.floor(Number(fileID) / 1000);
+        const minor = Number(fileID) % 1000;
+        dlUrl = `https://edge.forgecdn.net/files/${major}/${minor}/${encodeURIComponent(fileInfo.fileName)}`;
+      }
+
+      let ok = false;
+      if (dlUrl) {
+        try {
+          await downloadFileTo(dlUrl, dest);
+          ok = true;
+          downloadedCount++;
+          meta[fileName] = {
+            title: (fileInfo && fileInfo.displayName) || fileName.replace(/\.(jar|zip)$/i, ''),
+            versionNumber: '',
+            installedAt: Date.now()
+          };
+        } catch {
+          ok = false;
+        }
+      }
+
+      if (!ok) {
+        manualDownloads.push({
+          projectID,
+          fileID,
+          fileName,
+          displayName: (fileInfo && fileInfo.displayName) || fileName,
+          pageUrl: `https://www.curseforge.com/projects/${projectID}/files/${fileID}`
+        });
+      }
+
+      done++;
+      send('game:progress', { type: 'curseforge', task: done, total: files.length });
+    }
+  };
+
+  await Promise.all(Array.from({ length: 6 }, worker));
+  saveModMetaFile(instDir, meta);
+
+  const s = loadSettings();
+  saveSettings({ ...s, activeInstanceId: id, version: mcVersion });
+  return {
+    instance: enrichInstance(inst),
+    totalFiles: files.length,
+    downloadedCount,
+    manualDownloads
+  };
+}
+
+ipcMain.handle('curseforge:importFile', async () => {
+  const r = await dialog.showOpenDialog(win, {
+    title: 'CurseForge Modpack (.zip) Dosyası Seç',
+    filters: [{ name: 'CurseForge Modpack (.zip)', extensions: ['zip'] }],
+    properties: ['openFile']
+  });
+  if (r.canceled || !r.filePaths[0]) return { ok: false, canceled: true };
+  try {
+    const res = await installCurseForgeArchive(r.filePaths[0]);
+    return { ok: true, ...res };
   } catch (err) {
     return { ok: false, error: err.message || String(err) };
   }

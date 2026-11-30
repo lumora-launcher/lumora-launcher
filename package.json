@@ -1,7 +1,7 @@
 {
   "name": "lumora-launcher",
   "productName": "Lumora Launcher",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Modern, açık kaynaklı kişisel Minecraft Launcher",
   "homepage": "https://github.com/lumora-launcher/lumora-launcher",
   "repository": {
@@ -13,9 +13,12 @@
     "start": "electron .",
     "channel:beta": "node scripts/set-channel.js beta",
     "channel:stable": "node scripts/set-channel.js stable",
-    "dist": "node scripts/set-channel.js auto && electron-builder --win",
-    "dist:beta": "node scripts/set-channel.js beta && electron-builder --win",
-    "dist:stable": "node scripts/set-channel.js stable && electron-builder --win",
+    "dist": "node scripts/set-channel.js auto && electron-builder --win nsis zip",
+    "dist:beta": "node scripts/set-channel.js beta && electron-builder --win nsis zip",
+    "dist:stable": "node scripts/set-channel.js stable && electron-builder --win nsis zip",
+    "dist:portable": "node scripts/set-channel.js stable && electron-builder --win zip",
+    "dist:linux": "node scripts/set-channel.js stable && electron-builder --linux AppImage deb",
+    "dist:mac": "node scripts/set-channel.js stable && electron-builder --mac dmg",
     "publish": "electron-builder --win --publish always"
   },
   "author": "Doruk",
@@ -33,19 +36,40 @@
       }
     ],
     "win": {
-      "target": "nsis",
+      "target": [
+        "nsis",
+        "zip"
+      ],
       "icon": "assets/icon.ico",
-      "artifactName": "Lumora-Launcher-Setup-${version}.${ext}"
+      "artifactName": "Lumora-Launcher-${version}-win-${arch}.${ext}"
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
+      "artifactName": "Lumora-Launcher-Setup-${version}.${ext}",
       "installerIcon": "assets/icon.ico",
       "uninstallerIcon": "assets/icon.ico",
       "installerHeaderIcon": "assets/icon.ico",
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Lumora Launcher"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "icon": "assets/icon.png",
+      "category": "Game",
+      "artifactName": "Lumora-Launcher-${version}-linux-${arch}.${ext}"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "icon": "assets/icon.png",
+      "category": "public.app-category.games",
+      "artifactName": "Lumora-Launcher-${version}-mac-${arch}.${ext}"
     }
   },
   "dependencies": {

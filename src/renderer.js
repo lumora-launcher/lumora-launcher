@@ -1066,6 +1066,59 @@ $('btnOpenInstFolder').onclick = () => {
   if (inst) window.api.openInstanceFolder(inst.id);
 };
 
+// CurseForge .zip İçe Aktarma & 3. Parti Engelli Modlar Modalı
+let cfManualState = { instanceId: null, items: [] };
+
+function openCurseForgeManualModal(inst, manualDownloads) {
+  if (!manualDownloads || !manualDownloads.length) return;
+  cfManualState = { instanceId: inst ? inst.id : activeInstanceId, items: manualDownloads };
+  const listEl = $('cfManualList');
+  listEl.innerHTML = '';
+  for (const m of manualDownloads) {
+    const row = document.createElement('div');
+    row.className = 'doctor-issue-item';
+    row.innerHTML = `
+      <div class="doctor-issue-info">
+        <strong></strong>
+        <span>Project #${m.projectID} · File #${m.fileID}</span>
+      </div>
+      <button type="button" class="ghost-btn accent-border" data-cf-open>${i18nT('cf_open_tab')}</button>
+    `;
+    row.querySelector('strong').textContent = m.displayName || m.fileName;
+    row.querySelector('[data-cf-open]').onclick = () => window.api.openExternal(m.pageUrl);
+    listEl.appendChild(row);
+  }
+  $('cfManualModal').classList.remove('hidden');
+}
+
+$('btnCfManualClose').onclick = () => $('cfManualModal').classList.add('hidden');
+$('btnCfManualCloseIcon').onclick = () => $('cfManualModal').classList.add('hidden');
+$('btnCfOpenModsFolder').onclick = () => {
+  if (cfManualState.instanceId) window.api.openInstanceFolder(cfManualState.instanceId, 'mods');
+};
+$('btnCfOpenAllTabs').onclick = () => {
+  for (const m of cfManualState.items.slice(0, 12)) {
+    window.api.openExternal(m.pageUrl);
+  }
+};
+
+$('btnImportCurseForge').onclick = async () => {
+  const btn = $('btnImportCurseForge');
+  btn.disabled = true;
+  btn.textContent = i18nT('cf_importing');
+  const res = await window.api.importCurseForgeZip();
+  btn.disabled = false;
+  btn.textContent = i18nT('btn_import_cf');
+  if (res.canceled) return;
+  if (!res.ok) return toast(res.error || 'CurseForge import error', true);
+  activeInstanceId = res.instance.id;
+  toast(i18nFmt('cf_done_fmt', { name: res.instance.name, ok: res.downloadedCount || 0, total: res.totalFiles || 0 }));
+  await refreshInstances();
+  if (res.manualDownloads && res.manualDownloads.length) {
+    openCurseForgeManualModal(res.instance, res.manualDownloads);
+  }
+};
+
 // .mrpack İçe ve Dışa Aktarma
 $('btnImportMrpack').onclick = async () => {
   const btn = $('btnImportMrpack');
@@ -1846,7 +1899,9 @@ $('fullscreen').addEventListener('change', (e) => {
 $('width').addEventListener('change', (e) => persist({ width: Number(e.target.value) || 1280 }));
 $('height').addEventListener('change', (e) => persist({ height: Number(e.target.value) || 720 }));
 $('discordRpc').addEventListener('change', (e) => persist({ discordRpc: e.target.checked }));
+$('discordClientId').addEventListener('change', (e) => persist({ discordClientId: e.target.value.trim() }));
 $('minimizeToTray').addEventListener('change', (e) => persist({ minimizeToTray: e.target.checked }));
+$('ramSaverOnLaunch').addEventListener('change', (e) => persist({ ramSaverOnLaunch: e.target.checked }));
 $('closeOnLaunch').addEventListener('change', (e) => persist({ closeOnLaunch: e.target.checked }));
 $('showSnapshots').addEventListener('change', (e) => {
   persist({ showSnapshots: e.target.checked });
@@ -2171,9 +2226,22 @@ window.addEventListener('drop', async (e) => {
   }
   await refreshInstances();
 
-  const packItem = (res.installed || []).find((x) => x.kind === 'mrpack' && x.instance);
+  const packItem = (res.installed || []).find((x) => (x.kind === 'mrpack' || x.kind === 'curseforge') && x.instance);
   if (packItem) {
-    toast(i18nFmt('drop_done_pack', { name: packItem.instance.name }));
+    if (packItem.kind === 'curseforge') {
+      toast(
+        i18nFmt('cf_done_fmt', {
+          name: packItem.instance.name,
+          ok: packItem.downloadedCount || 0,
+          total: packItem.totalFiles || 0
+        })
+      );
+      if (packItem.manualDownloads && packItem.manualDownloads.length) {
+        openCurseForgeManualModal(packItem.instance, packItem.manualDownloads);
+      }
+    } else {
+      toast(i18nFmt('drop_done_pack', { name: packItem.instance.name }));
+    }
   } else if (res.installed && res.installed.length > 0) {
     toast(i18nFmt('drop_done_mods', { n: res.installed.length, name: (inst && inst.name) || '' }));
   } else {
@@ -2959,7 +3027,9 @@ $('titlebarLangSelect').addEventListener('change', (e) => {
   $('width').value = settings.width;
   $('height').value = settings.height;
   $('discordRpc').checked = settings.discordRpc !== false;
+  $('discordClientId').value = settings.discordClientId || '';
   $('minimizeToTray').checked = settings.minimizeToTray !== false;
+  $('ramSaverOnLaunch').checked = settings.ramSaverOnLaunch !== false;
   $('closeOnLaunch').checked = !!settings.closeOnLaunch;
   $('showSnapshots').checked = !!settings.showSnapshots;
   $('gameDir').value = settings.gameDir;

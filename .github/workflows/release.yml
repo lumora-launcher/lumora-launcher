@@ -1,0 +1,105 @@
+name: Build & Release Lumora Launcher
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Build channel (stable or beta)'
+        required: false
+        default: 'stable'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win
+            targets: '--win nsis zip'
+          - os: ubuntu-latest
+            platform: linux
+            targets: '--linux AppImage deb'
+          - os: macos-latest
+            platform: mac
+            targets: '--mac dmg'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Configure release channel (Stable / Beta)
+        shell: bash
+        run: |
+          if [[ "${{ github.ref_name }}" =~ -[Bb]eta|-[Aa]lpha|-[Rr][Cc] ]] || [[ "${{ inputs.channel }}" == "beta" ]]; then
+            node scripts/set-channel.js beta
+          else
+            node scripts/set-channel.js stable
+          fi
+
+      - name: Syntax check
+        run: |
+          node --check main.js
+          node --check preload.js
+          node --check src/i18n.js
+          node --check src/renderer.js
+
+      - name: Build platform packages
+        run: npx electron-builder ${{ matrix.targets }} --publish never
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # SignPath.io (Open Source Free Code Signing):
+      # Once approved at https://signpath.io, add SIGNPATH_API_TOKEN as a repository secret
+      # and uncomment SignPath's official GitHub Action here to sign Windows artifacts cleanly.
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: lumora-${{ matrix.platform }}
+          path: |
+            dist/*.exe
+            dist/*.zip
+            dist/*.AppImage
+            dist/*.deb
+            dist/*.dmg
+            dist/*.yml
+            dist/*.blockmap
+          if-no-files-found: warn
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          prerelease: ${{ contains(github.ref_name, 'beta') || contains(github.ref_name, 'Beta') || contains(github.ref_name, 'rc') }}
+          generate_release_notes: true
+          files: release-assets/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

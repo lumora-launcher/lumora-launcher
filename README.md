@@ -7,9 +7,9 @@
   <h1>Lumora Launcher</h1>
   <p><strong>Modern, fast, and 100% open-source Minecraft Launcher — Built with Electron</strong></p>
   <p>
-    <img src="https://img.shields.io/badge/version-v1.3.0-20d6a8?style=for-the-badge" alt="Version" />
+    <img src="https://img.shields.io/badge/version-v1.4.0-20d6a8?style=for-the-badge" alt="Version" />
     <img src="https://img.shields.io/badge/license-MIT-20d6a8?style=for-the-badge" alt="MIT License" />
-    <img src="https://img.shields.io/badge/platform-Windows%20x64-7c5cff?style=for-the-badge" alt="Windows x64" />
+    <img src="https://img.shields.io/badge/platform-Windows%20|%20Linux%20|%20macOS-7c5cff?style=for-the-badge" alt="Cross-Platform" />
     <img src="https://img.shields.io/badge/languages-7%20(TR%20|%20EN%20|%20DE%20|%20ES%20|%20RU%20|%20FR%20|%20PT)-38bdf8?style=for-the-badge" alt="7 Languages" />
   </p>
   <p>
@@ -95,7 +95,9 @@
 ### ✨ Key Features
 
 - **🗂️ Isolated Profile (Instance) Management:** Keep **Fabric**, **NeoForge**, **Forge**, **OptiFine**, **Quilt**, and **Vanilla** profiles completely separated with dedicated `mods`, `saves`, `shaderpacks`, and `config` directories — plus **1-Click Profile Duplication**, **Name & Icon Editor**, per-profile **RAM limits**, and automatic base Vanilla verification.
-- **📦 Universal Drag & Drop Installer:** Drop `.jar` mods, `.zip` shaders/resource packs, or `.mrpack` modpacks anywhere into the launcher window to automatically inspect and install them into your active profile (or create a new profile for `.mrpack`).
+- **📦 Universal Drag & Drop & CurseForge `.zip` Import:** Drop `.jar` mods, `.zip` shaders/resource packs, **CurseForge modpack `.zip` (`manifest.json`)**, or `.mrpack` modpacks anywhere onto the window. Automatically downloads mods and opens direct browser tabs for CurseForge mods that restrict 3rd-party API downloads.
+- **🪶 Low-RAM Mode on Launch:** Frees **~250–350 MB** of Electron renderer RAM while playing by destroying the UI window on launch and automatically restoring it when Minecraft exits.
+- **🎮 Cross-Platform Discord Rich Presence (RPC):** Built-in pure Node.js Discord IPC client (Windows Named Pipe + Linux/macOS Unix sockets) with optional custom Discord Application Client ID in Settings.
 - **🟢 Integrated Modrinth Store & `.mrpack` Support:** Browse, search, and install **Mods**, **Modpacks (`.mrpack`)**, **Shaders**, and **Resource Packs** without leaving the launcher. Automatically installs required dependencies (*Fabric API*, *Cloth Config*, etc.), checks SHA-1 mod updates, and supports `.mrpack` import/export.
 - **📥 Launcher Import Wizard:** Migrate existing profiles, mods, and worlds from official `.minecraft`, **CurseForge**, **Prism Launcher**, **MultiMC**, and **Modrinth App** in one click.
 - **👕 Built-in 3D Canvas Skin Studio (Steve 4px & Alex 3px):** Live Mojang API lookup, automatic 3px slim (*Alex*) vs 4px classic (*Steve*) arm rendering, legacy `64×32` hat fix, local `.png` skin picker, **1-click `CustomSkinLoader` install**, `.png` download, and direct Microsoft skin upload.
@@ -117,54 +119,75 @@ Lumora can be packaged from the same codebase as **two independent Windows appli
 - **Stable (`com.lumora.launcher`):** Purple/Teal cube icon, `Lumora Launcher`.
 - **Beta (`com.lumora.launcher.beta`):** Solar Amber/Orange cube icon, `Lumora Launcher Beta`, with distinct `BETA` UI badges and pre-release update detection.
 
+### 🧱 Tech Stack & Architecture
+
+- **Core:** Electron + Node.js (`main.js` handles isolated instances, Java runtime provisioning, Modrinth/CurseForge archive installers, Mojang/Microsoft OAuth2 + DPAPI `safeStorage`, SLP server ping, Discord IPC, and GitHub release verification).
+- **Preload Bridge:** Strict `contextIsolation: true`, `nodeIntegration: false` IPC bridge in [`preload.js`](preload.js).
+- **Frontend:** Zero-framework vanilla HTML/CSS/JS (`src/index.html`, `src/styles.css`, `src/renderer.js`, `src/i18n.js`) with custom 3D Canvas Steve/Alex skin engine.
+- **CI/CD:** Automated multi-platform builds via GitHub Actions (`.github/workflows/release.yml`) targeting Windows (NSIS `.exe` + Portable `.zip`), Linux (`AppImage` + `.deb`), and macOS (`.dmg`).
+
+Contributions are welcome! Please read [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a pull request.
+
 ### 🛠️ Developer Setup
 
-```powershell
+```bash
 # Install dependencies
-npm.cmd install
+npm install
 
 # Run in development mode
-npm.cmd start
+npm start
 
-# Build Windows NSIS installer (.exe)
-npm.cmd run dist:stable   # Stable build (Lumora-Launcher-Setup-x.x.x.exe)
-npm.cmd run dist:beta     # Beta build (Lumora-Launcher-Beta-Setup-x.x.x-beta.exe)
+# Build platform packages
+npm run dist:stable    # Windows NSIS (.exe) + Portable (.zip)
+npm run dist:beta      # Windows Beta build
+npm run dist:linux     # Linux AppImage + .deb
+npm run dist:mac       # macOS .dmg
 ```
+
+> **Windows PowerShell note:** If PowerShell blocks `npm.ps1` due to execution policy, use `npm.cmd` instead of `npm` (e.g. `npm.cmd install`, `npm.cmd start`).
 
 ---
 
 ## 🇹🇷 Türkçe
 
-### ✨ Neler Var? (v1.3.0 Tam Sürüm)
+### ✨ Neler Var? (v1.4.0 Tam Sürüm)
 
 - **🗂️ İzole Profil (Instance) Yönetimi:** Ana oyun klasörünü bozmadan **Fabric**, **NeoForge**, **OptiFine**, **Forge**, **Quilt** ve **Vanilla** profillerini birbirinden bağımsız `mods`, `saves`, `shaderpacks` ve `config` klasörlerinde tut; tek tıkla **Profili Çoğalt**, **Ad & Simge Düzenle**, profile özel RAM seç ve ana sürümü otomatik denetle.
+- **🔥 CurseForge Modpack (`.zip`) İçe Aktarma:** RLCraft, ATM, FTB gibi CurseForge `.zip` paketlerindeki `manifest.json` ve `overrides/` klasörünü okuyup yeni profil oluşturur; 3. parti indirmeye kapalı modlar için tarayıcıda tek tıkla indirme sekmeleri açar.
+- **🪶 Oyun Başlayınca RAM Tasarrufu (Low-RAM Mode):** Oyun açıldığında Electron arayüz penceresini tamamen bellekten boşaltıp **~250–350 MB RAM'i** doğrudan Minecraft'a bırakır; oyun kapandığında launcher otomatik olarak geri açılır.
 - **🩺 Oyun Öncesi Mod & Bağımlılık Doktoru:** Oyuna girmeden önce `.jar` mod dosyalarının içini tarar; eksik bir kütüphane (*Fabric API*, *Cloth Config* vb.) veya uyumsuz Minecraft sürümü varsa çökmeden uyarır.
 - **⌨️ `Ctrl + K` Hızlı Komut & Arama Paleti:** Launcher'ın herhangi bir yerinden profil değiştir, Modrinth'te ara, tema değiştir veya Mod Doktoru'nu başlat.
-- **📦 Evrensel Sürükle-Bırak Kurulumu:** Pencerenin herhangi bir yerine `.jar` mod, `.zip` shader/kaynak paketi veya `.mrpack` modpack dosyası sürükleyip bırakarak aktif profile otomatik kur.
+- **📦 Evrensel Sürükle-Bırak Kurulumu:** Pencerenin herhangi bir yerine `.jar` mod, `.zip` shader/kaynak paketi, CurseForge `.zip` veya `.mrpack` modpack dosyası sürükleyip bırakarak otomatik kur.
 - **🟢 Modrinth İçerik Mağazası & `.mrpack` Desteği:** Tarayıcıya ihtiyaç duymadan **Mod**, **Modpack (`.mrpack`)**, **Shader** ve **Kaynak Paketi** ara, gerekli bağımlılıklarıyla (*Fabric API* vb.) birlikte tek tıkla kur ve `.mrpack` içe/dışa aktar.
 - **📥 Başka Launcher'dan Profil Göçü:** Mevcut `.minecraft`, **CurseForge**, **Prism Launcher**, **MultiMC** ve **Modrinth App** profillerini tek tıkla Lumora'ya kopyala.
 - **👕 Dahili 3B Skin & Karakter Stüdyosu (Steve 4px & Alex 3px):** Resmi Mojang API sorgusu, otomatik **Alex (3px ince kol)** / **Steve (4px klasik kol)** 3B çizim, eski `64×32` şapka siyahlığı düzeltmesi, bilgisayardan özel `.png` seçme, tek tıkla `CustomSkinLoader` kurulumu ve Microsoft hesabına doğrudan skin yükleme.
+- **🎮 Çoklu Platform Discord Rich Presence (RPC):** Windows, Linux ve macOS IPC destekli saf Node.js Discord RPC istemcisi + Ayarlar'dan özel Discord Application Client ID desteği.
+- **🐧 Çoklu Platform & GitHub Actions CI/CD:** Windows (NSIS `.exe` + Portable `.zip`), Linux (`AppImage` + `.deb`) ve macOS (`.dmg`) dağıtım desteği.
 - **⚙️ Uygulama İçi Config Düzenleyici & Önbellek Temizleyici:** Profilin `options.txt` ve `config/` dosyalarını arayüzden düzenle; tek tıkla geçici Forge/OptiFine kurulum önbelleğini temizle.
 - **🌐 Canlı Sunucu Listesi & Tek Tıkla Bağlan (`QuickPlay`):** Sunucuların canlı oyuncu sayısını, ping (ms) süresini ve MOTD açıklamasını gör; tek tıkla doğrudan bağlan.
 - **🌍 Dünya (`saves`) Yöneticisi, ZIP Yedekleme & Ekran Görüntüsü Panosu (`F2`):** Tek oyunculu dünyalarını `.zip` olarak yedekle/geri yükle; oyun içi `F2` ekran görüntülerini büyütüp tek tıkla Discord için panoya kopyala.
 - **🔐 Microsoft (Xbox Live) & Çevrimdışı Hesap Desteği:** Resmi Microsoft oturumları Windows DPAPI (`safeStorage`) ile şifrelenerek saklanır.
 - **🔍 Akıllı Çökme Analizcisi & `mclo.gs` Log Paylaşımı:** Çökme sebeplerini açıklar ve token bilgileri gizlenmiş logu tek tıkla `mclo.gs`'e yükler.
 - **🌍 Tam Kapsamlı 7 Dil Desteği + Otomatik Dil Algılama:** İlk açılışta sistem dilini otomatik algılar; **🇹🇷 Türkçe**, **🇬🇧 English**, **🇩🇪 Deutsch**, **🇪🇸 Español**, **🇷🇺 Русский**, **🇫🇷 Français**, **🇧🇷 Português** arasında tüm kartlar ve ayarlarla anında geçiş yap.
-- **🧪 Normal & Beta Ayrı Kurulumlar + Beta Kanal Tercihi:** Beta sürümleri altın-kehribar simgesi, `BETA` rozetleri, Güncellemeler sayfasındaki Beta güncelleme anahtarı ve ayrı Windows kurulum kimliğiyle (`com.lumora.launcher.beta`) normal sürümün üzerine yazmadan kurulur.
+- **🧪 Normal & Beta Ayrı Kurulumlar + Beta Kanal Tercihi:** Beta sürümleri altın-kehribar simgesi, `BETA` rozetleri, Güncellemeler sayfasındaki Beta güncelleme anahtarı ve ayrı kurulum kimliğiyle (`com.lumora.launcher.beta`) normal sürümün üzerine yazmadan kurulur.
 
-### 🛠️ Geliştirici Kurulumu (Normal & Beta)
+### 🛠️ Geliştirici Kurulumu
 
-```powershell
+```bash
 # Bağımlılıkları yükle
-npm.cmd install
+npm install
 
 # Geliştirici modunda başlat
-npm.cmd start
+npm start
 
-# Windows kurulum paketi (.exe) oluştur
-npm.cmd run dist:stable   # Normal sürüm (Lumora-Launcher-Setup-x.x.x.exe)
-npm.cmd run dist:beta     # Beta sürüm (Lumora-Launcher-Beta-Setup-x.x.x-beta.exe)
+# Kurulum paketleri oluştur
+npm run dist:stable    # Windows Kurulum (.exe) + Portable (.zip)
+npm run dist:beta      # Windows Beta sürüm
+npm run dist:linux     # Linux AppImage + .deb
+npm run dist:mac       # macOS .dmg
 ```
+
+> **Windows PowerShell notu:** PowerShell `npm.ps1` çalıştırmayı engelliyorsa `npm` yerine `npm.cmd` kullanabilirsiniz (örn. `npm.cmd install`, `npm.cmd start`). Katkıda bulunmak için [`CONTRIBUTING.md`](CONTRIBUTING.md) dosyasına göz atabilirsiniz.
 
 ---
 

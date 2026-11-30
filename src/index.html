@@ -49,7 +49,7 @@
       </div>
       <span class="brand-name">Lumora</span>
       <span class="beta-pill" id="betaChannelBadge" title="Beta Önizleme Kanalı — Normal sürümden bağımsız kurulur">🧪 BETA</span>
-      <span class="version-pill" id="appVersionBadge" title="Güncellemeleri kontrol et">v1.3.0</span>
+      <span class="version-pill" id="appVersionBadge" title="Güncellemeleri kontrol et">v1.4.0</span>
     </div>
 
     <div class="titlebar-quick">
@@ -248,6 +248,7 @@
           <div class="head-actions-row">
             <button class="ghost-btn" id="btnShowImportWizard" title="Bilgisayarındaki .minecraft, CurseForge, Prism veya Modrinth profillerini tek tıkla Lumora'ya kopyala">📥 Başka Launcher'dan Aktar</button>
             <button class="ghost-btn accent-border" id="btnImportMrpack" title="Bilgisayarındaki .mrpack modpack dosyasını yeni profil olarak içe aktar">📦 .mrpack İçe Aktar</button>
+            <button class="ghost-btn" id="btnImportCurseForge" title="CurseForge modpack (.zip) dosyasını manifest.json üzerinden yeni profil olarak içe aktar">🔥 CurseForge .zip</button>
             <button class="play-btn sm-btn" id="btnShowCreateInstance">
               <span class="play-label">+ YENİ PROFİL OLUŞTUR</span>
             </button>
@@ -674,6 +675,13 @@
             </div>
             <div class="toggle-row">
               <div>
+                <div class="toggle-title" id="ramSaverTitle">🪶 Oyun Başlayınca RAM Tasarrufu (Önerilen)</div>
+                <small class="hint" id="ramSaverHint">Oyun açılınca launcher penceresini kapatıp ~300 MB Electron RAM'ini oyuna bırakır, oyun kapanınca geri açılır</small>
+              </div>
+              <label class="switch"><input type="checkbox" id="ramSaverOnLaunch" checked /><span></span></label>
+            </div>
+            <div class="toggle-row">
+              <div>
                 <div class="toggle-title">Oyun açılınca pencereyi gizle</div>
                 <small class="hint">Oyun kapanınca launcher otomatik geri gelir</small>
               </div>
@@ -685,6 +693,10 @@
                 <small class="hint">Deneysel sürümleri listede göster</small>
               </div>
               <label class="switch"><input type="checkbox" id="showSnapshots" /><span></span></label>
+            </div>
+            <div class="field" style="margin-top:10px">
+              <label for="discordClientId" id="discordClientIdLabel">Discord Application Client ID (İsteğe Bağlı)</label>
+              <input id="discordClientId" placeholder="Örn: 1234567890123456789 (Discord Developer Portal)" spellcheck="false" />
             </div>
           </div>
 
@@ -733,7 +745,7 @@
                 <div>
                   <div class="update-ver-line">
                     <h3>Lumora Launcher</h3>
-                    <span class="badge" id="currentVerText">v1.3.0</span>
+                    <span class="badge" id="currentVerText">v1.4.0</span>
                     <span class="verified-pill" id="releaseChannelPill">✓ Resmi Sürüm</span>
                   </div>
                   <p class="sub-sm" id="updateStatusTitle">Güncellemeler resmi GitHub sunucusu üzerinden otomatik denetlenir.</p>
@@ -825,6 +837,26 @@
         <pre class="console glass" id="console"></pre>
       </section>
     </main>
+  </div>
+
+  <!-- CurseForge 3. Parti Engelli Modlar Modalı -->
+  <div class="modal-backdrop hidden" id="cfManualModal">
+    <div class="modal-card modal-wide glass">
+      <div class="modal-head update-popup-head">
+        <div>
+          <span class="badge warn-badge" id="cfManualBadge">🔥 CurseForge Manuel İndirme</span>
+          <h3 id="cfManualTitle">Bazı modlar 3. parti indirmeye kapalı</h3>
+          <p class="sub-sm" id="cfManualSub">Aşağıdaki modların geliştiricileri otomatik indirmeyi kısıtlamış. Tarayıcıda indirip pencereye sürükleyip bırakabilirsin.</p>
+        </div>
+        <button class="icon-btn" id="btnCfManualCloseIcon" title="Kapat">✕</button>
+      </div>
+      <div class="doctor-list" id="cfManualList"></div>
+      <div class="modal-actions update-popup-actions">
+        <button class="ghost-btn" id="btnCfOpenModsFolder">📂 mods Klasörünü Aç</button>
+        <button class="ghost-btn accent-border" id="btnCfOpenAllTabs">🌐 Tümünü Tarayıcıda Aç</button>
+        <button class="play-btn sm-btn" id="btnCfManualClose"><span class="play-label">TAMAM</span></button>
+      </div>
+    </div>
   </div>
 
   <!-- Mod Doktoru Rapor Modalı -->

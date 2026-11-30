@@ -1893,10 +1893,114 @@
     }
   };
 
+  const V140_TRANSLATIONS = {
+    tr: {
+      btn_import_cf: '🔥 CurseForge .zip',
+      cf_importing: '⏳ CurseForge İçe Aktarılıyor...',
+      cf_done_fmt: '"{name}" ({ok}/{total} mod) başarıyla kuruldu! 🎉',
+      cf_manual_title: 'Bazı modlar 3. parti indirmeye kapalı',
+      cf_manual_sub: 'Aşağıdaki modların geliştiricileri otomatik indirmeyi kısıtlamış. Tarayıcıda indirip pencereye sürükleyip bırakabilirsin.',
+      cf_open_tab: 'Tarayıcıda İndir ↗',
+      cf_open_all: '🌐 Tümünü Tarayıcıda Aç',
+      cf_open_mods: '📂 mods Klasörünü Aç',
+      set_ram_saver: '🪶 Oyun Başlayınca RAM Tasarrufu (Önerilen)',
+      set_ram_saver_hint: 'Oyun açılınca launcher penceresini kapatıp ~300 MB Electron RAM\'ini oyuna bırakır, oyun kapanınca geri açılır',
+      set_discord_id_lbl: 'Discord Application Client ID (İsteğe Bağlı)',
+      set_discord_id_ph: 'Örn: 1234567890123456789 (Discord Developer Portal)'
+    },
+    en: {
+      btn_import_cf: '🔥 CurseForge .zip',
+      cf_importing: '⏳ Importing CurseForge...',
+      cf_done_fmt: '"{name}" ({ok}/{total} mods) installed! 🎉',
+      cf_manual_title: 'Some mods restrict 3rd-party downloads',
+      cf_manual_sub: 'These mod authors disabled API downloads. Download them in your browser and drag & drop them onto Lumora.',
+      cf_open_tab: 'Download ↗',
+      cf_open_all: '🌐 Open All in Browser',
+      cf_open_mods: '📂 Open mods Folder',
+      set_ram_saver: '🪶 Low-RAM Mode on Launch (Recommended)',
+      set_ram_saver_hint: 'Destroys the launcher window while playing to free ~300 MB of Electron RAM, and restores it automatically on exit',
+      set_discord_id_lbl: 'Discord Application Client ID (Optional)',
+      set_discord_id_ph: 'e.g. 1234567890123456789 (from Discord Developer Portal)'
+    },
+    de: {
+      btn_import_cf: '🔥 CurseForge .zip',
+      cf_importing: '⏳ Importiere CurseForge...',
+      cf_done_fmt: '"{name}" ({ok}/{total} Mods) installiert! 🎉',
+      cf_manual_title: 'Einige Mods blockieren Drittanbieter-Downloads',
+      cf_manual_sub: 'Lade diese Mods im Browser herunter und ziehe sie einfach ins Lumora-Fenster.',
+      cf_open_tab: 'Herunterladen ↗',
+      cf_open_all: '🌐 Alle im Browser öffnen',
+      cf_open_mods: '📂 mods-Ordner öffnen',
+      set_ram_saver: '🪶 RAM-Sparmodus beim Spielstart (Empfohlen)',
+      set_ram_saver_hint: 'Schließt das Launcher-Fenster im Spiel (~300 MB RAM gespart) und öffnet es danach wieder',
+      set_discord_id_lbl: 'Discord Application Client ID (Optional)',
+      set_discord_id_ph: 'z.B. 1234567890123456789 (Discord Developer Portal)'
+    },
+    es: {
+      btn_import_cf: '🔥 CurseForge .zip',
+      cf_importing: '⏳ Importando CurseForge...',
+      cf_done_fmt: '"{name}" ({ok}/{total} mods) instalado! 🎉',
+      cf_manual_title: 'Algunos mods restringen descargas de terceros',
+      cf_manual_sub: 'Descárgalos en tu navegador y arrástralos a la ventana de Lumora.',
+      cf_open_tab: 'Descargar ↗',
+      cf_open_all: '🌐 Abrir todos en navegador',
+      cf_open_mods: '📂 Abrir carpeta mods',
+      set_ram_saver: '🪶 Modo Ahorro de RAM al jugar (Recomendado)',
+      set_ram_saver_hint: 'Cierra la ventana del launcher al iniciar para liberar ~300 MB de RAM y vuelve al salir',
+      set_discord_id_lbl: 'Discord Application Client ID (Opcional)',
+      set_discord_id_ph: 'Ej: 1234567890123456789 (Discord Developer Portal)'
+    },
+    ru: {
+      btn_import_cf: '🔥 CurseForge .zip',
+      cf_importing: '⏳ Импорт CurseForge...',
+      cf_done_fmt: '"{name}" ({ok}/{total} модов) установлено! 🎉',
+      cf_manual_title: 'Некоторые моды запрещают загрузку через API',
+      cf_manual_sub: 'Скачайте их в браузере и перетащите прямо в окно Lumora.',
+      cf_open_tab: 'Скачать ↗',
+      cf_open_all: '🌐 Открыть все в браузере',
+      cf_open_mods: '📂 Открыть папку mods',
+      set_ram_saver: '🪶 Экономия ОЗУ при запуске (Рекомендуется)',
+      set_ram_saver_hint: 'Выгружает окно лаунчера во время игры (~300 МБ ОЗУ) и возвращает после выхода',
+      set_discord_id_lbl: 'Discord Application Client ID (Необязательно)',
+      set_discord_id_ph: 'Напр.: 1234567890123456789 (Discord Developer Portal)'
+    },
+    fr: {
+      btn_import_cf: '🔥 CurseForge .zip',
+      cf_importing: '⏳ Importation CurseForge...',
+      cf_done_fmt: '"{name}" ({ok}/{total} mods) installé ! 🎉',
+      cf_manual_title: 'Certains mods bloquent le téléchargement tiers',
+      cf_manual_sub: 'Téléchargez-les dans votre navigateur puis glissez-déposez-les dans Lumora.',
+      cf_open_tab: 'Télécharger ↗',
+      cf_open_all: '🌐 Tout ouvrir dans le navigateur',
+      cf_open_mods: '📂 Ouvrir le dossier mods',
+      set_ram_saver: '🪶 Mode Économie RAM en jeu (Recommandé)',
+      set_ram_saver_hint: 'Ferme la fenêtre Electron en jeu (~300 Mo libérés) et la rouvre automatiquement à la sortie',
+      set_discord_id_lbl: 'Discord Application Client ID (Optionnel)',
+      set_discord_id_ph: 'Ex : 1234567890123456789 (Discord Developer Portal)'
+    },
+    pt: {
+      btn_import_cf: '🔥 CurseForge .zip',
+      cf_importing: '⏳ Importando CurseForge...',
+      cf_done_fmt: '"{name}" ({ok}/{total} mods) instalado! 🎉',
+      cf_manual_title: 'Alguns mods bloqueiam download por terceiros',
+      cf_manual_sub: 'Baixe-os pelo navegador e arraste-os para a janela do Lumora.',
+      cf_open_tab: 'Baixar ↗',
+      cf_open_all: '🌐 Abrir todos no navegador',
+      cf_open_mods: '📂 Abrir pasta mods',
+      set_ram_saver: '🪶 Modo Economia de RAM ao jogar (Recomendado)',
+      set_ram_saver_hint: 'Fecha a janela Electron durante o jogo (~300 MB livres) e reabre ao sair',
+      set_discord_id_lbl: 'Discord Application Client ID (Opcional)',
+      set_discord_id_ph: 'Ex: 1234567890123456789 (Discord Developer Portal)'
+    }
+  };
+
   for (const [k, obj] of Object.entries(POPUP_TRANSLATIONS)) {
     if (EXTRA_TRANSLATIONS[k]) Object.assign(EXTRA_TRANSLATIONS[k], obj);
   }
   for (const [k, obj] of Object.entries(V130_TRANSLATIONS)) {
+    if (EXTRA_TRANSLATIONS[k]) Object.assign(EXTRA_TRANSLATIONS[k], obj);
+  }
+  for (const [k, obj] of Object.entries(V140_TRANSLATIONS)) {
     if (EXTRA_TRANSLATIONS[k]) Object.assign(EXTRA_TRANSLATIONS[k], obj);
   }
 
@@ -2086,14 +2190,23 @@
     if (setToggles[0]) setToggles[0].textContent = d.set_fullscreen;
     if (setToggles[1]) setToggles[1].textContent = d.set_discord;
     if (setToggles[2]) setToggles[2].textContent = d.set_tray;
-    if (setToggles[3]) setToggles[3].textContent = d.set_close_launch;
-    if (setToggles[4]) setToggles[4].textContent = d.set_snapshots;
+    if (setToggles[3]) setToggles[3].textContent = d.set_ram_saver;
+    if (setToggles[4]) setToggles[4].textContent = d.set_close_launch;
+    if (setToggles[5]) setToggles[5].textContent = d.set_snapshots;
     const setTHints = document.querySelectorAll('#page-settings .toggle-row .hint');
     if (setTHints[0]) setTHints[0].textContent = d.set_fullscreen_hint;
     if (setTHints[1]) setTHints[1].textContent = d.set_discord_hint;
     if (setTHints[2]) setTHints[2].textContent = d.set_tray_hint;
-    if (setTHints[3]) setTHints[3].textContent = d.set_close_launch_hint;
-    if (setTHints[4]) setTHints[4].textContent = d.set_snapshots_hint;
+    if (setTHints[3]) setTHints[3].textContent = d.set_ram_saver_hint;
+    if (setTHints[4]) setTHints[4].textContent = d.set_close_launch_hint;
+    if (setTHints[5]) setTHints[5].textContent = d.set_snapshots_hint;
+    setText('#discordClientIdLabel', d.set_discord_id_lbl);
+    setPlaceholder('#discordClientId', d.set_discord_id_ph);
+    setText('#btnImportCurseForge', d.btn_import_cf);
+    setText('#cfManualTitle', d.cf_manual_title);
+    setText('#cfManualSub', d.cf_manual_sub);
+    setText('#btnCfOpenAllTabs', d.cf_open_all);
+    setText('#btnCfOpenModsFolder', d.cf_open_mods);
     const advLabels = document.querySelectorAll('#page-settings .card.wide .field > label');
     if (advLabels[0]) advLabels[0].textContent = d.set_gamedir_lbl;
     if (advLabels[1]) advLabels[1].textContent = d.set_jvm_lbl;

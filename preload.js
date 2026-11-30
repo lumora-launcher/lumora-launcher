@@ -101,9 +101,10 @@ contextBridge.exposeInMainWorld('api', {
   onState: on('game:state'),
   onCrash: on('game:crash'),
 
-  // Sürükle-bırak & Önbellek & Mod Doktoru & Ekran Görüntüsü
+  // Sürükle-bırak & Önbellek & Mod Doktoru & Ekran Görüntüsü & CurseForge
   getPathForFile: (file) => (webUtils && webUtils.getPathForFile ? webUtils.getPathForFile(file) : (file && file.path) || ''),
   installDroppedFiles: (instanceId, filePaths) => ipcRenderer.invoke('instance:installDroppedFiles', { instanceId, filePaths }),
+  importCurseForgeZip: () => ipcRenderer.invoke('curseforge:importFile'),
   clearCache: () => ipcRenderer.invoke('cache:clear'),
   runModDoctor: (instanceId) => ipcRenderer.invoke('mods:doctor', { instanceId }),
   copyScreenshot: (instanceId, fileName) => ipcRenderer.invoke('screenshots:copy', { instanceId, fileName }),
