@@ -15,6 +15,7 @@
   <p>
     <a href="https://lumora-launcher.github.io/lumora-launcher/">🌐 Official Website</a> ·
     <a href="https://github.com/lumora-launcher/lumora-launcher/releases">⬇ Download Releases</a> ·
+    <a href="PRIVACY_POLICY.md">🔒 Privacy Policy</a> ·
     <a href="#-english">🇬🇧 English</a> ·
     <a href="#-türkçe">🇹🇷 Türkçe</a> ·
     <a href="#-5-color-themes--5-renk-teması">🎨 Themes</a> ·
@@ -198,6 +199,11 @@ npm run dist:mac       # macOS .dmg
 - **Lumora Launcher** is a 100% independent, original, and open-source project licensed under the **MIT License**. It has **no affiliation, partnership, sponsorship, or agreement** with **Microsoft Corporation** or **Mojang Studios**.
 - **Lumora Launcher**, tamamen özgün olarak geliştirilmiş bağımsız ve açık kaynaklı bir yazılımdır. **Microsoft Corporation** veya **Mojang Studios** ile hiçbir resmi anlaşması, ortaklığı veya bağlantısı bulunmamaktadır.
 - "Minecraft" and all associated assets belong to Microsoft Corporation / Mojang Studios. Official Microsoft authentication communicates directly with Microsoft/Xbox Live OAuth2 and Minecraft Services endpoints; no credentials or tokens are ever sent to any third-party server.
+
+## 🔐 Privacy & Code Signing Policy
+
+- **Privacy Policy:** Lumora Launcher collects **no telemetry, analytics, or personal data**. Read our full [Privacy Policy](PRIVACY_POLICY.md) ([web version](https://lumora-launcher.github.io/lumora-launcher/privacy.html)).
+- **Code Signing Policy:** Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). See [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) for team roles and build verification details.
 
 ## 📄 License / Lisans
 

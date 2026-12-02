@@ -21,7 +21,7 @@
     "dist:mac": "node scripts/set-channel.js stable && electron-builder --mac dmg",
     "publish": "electron-builder --win --publish always"
   },
-  "author": "Doruk",
+  "author": "Doruk <lumora-launcher@users.noreply.github.com>",
   "license": "MIT",
   "build": {
     "appId": "com.lumora.launcher",
@@ -59,6 +59,7 @@
         "AppImage",
         "deb"
       ],
+      "maintainer": "Doruk <lumora-launcher@users.noreply.github.com>",
       "icon": "assets/icon.png",
       "category": "Game",
       "artifactName": "Lumora-Launcher-${version}-linux-${arch}.${ext}"
@@ -67,6 +68,7 @@
       "target": [
         "dmg"
       ],
+      "identity": null,
       "icon": "assets/icon.png",
       "category": "public.app-category.games",
       "artifactName": "Lumora-Launcher-${version}-mac-${arch}.${ext}"
