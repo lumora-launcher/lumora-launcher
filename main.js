@@ -4257,9 +4257,10 @@ ipcMain.handle('curseforge:importFile', async () => {
   }
 });
 
-// ---------------- Dahili Lumora Oyun İçi Menü Paketi (Resource Pack) ----------------
+// ---------------- Dahili Lumora Client UI v2 (Dikişsiz 3D Panorama + LabyMod/Badlion FancyMenu Düzeni) ----------------
 const LUMORA_MENU_PACK_FILE = 'Lumora-Menu-Theme.zip';
 const LUMORA_MENU_PACK_ENTRY = `file/${LUMORA_MENU_PACK_FILE}`;
+const LUMORA_FM_LAYOUT_FILE = 'lumora_title_screen.txt';
 
 function crc32Buf(buf) {
   let c = 0xffffffff;
@@ -4300,101 +4301,159 @@ function encodeRgbaPng(width, height, rgba) {
   ]);
 }
 
-function generatePanoramaFacePng(faceIdx, size = 256) {
+// Gerçek 3D küp-harita (cubemap) yön vektörüyle sıfır dikişli 360° Aurora + Dağ Silüeti + Yıldızlı Gece Panoraması
+function cubemapDir(faceIdx, u, v) {
+  switch (faceIdx) {
+    case 0: return [u, v, 1];     // +Z (front)
+    case 1: return [1, v, -u];    // +X (right)
+    case 2: return [-u, v, -1];   // -Z (back)
+    case 3: return [-1, v, u];    // -X (left)
+    case 4: return [u, 1, -v];    // +Y (top)
+    default: return [u, -1, v];   // -Y (bottom)
+  }
+}
+
+function generatePanoramaFacePng(faceIdx, size = 384) {
   const rgba = Buffer.alloc(size * size * 4);
-  const isTop = faceIdx === 4;
-  const isBottom = faceIdx === 5;
   for (let y = 0; y < size; y++) {
-    const ny = y / (size - 1);
+    const v = 1 - (2 * (y + 0.5)) / size;
     for (let x = 0; x < size; x++) {
-      const nx = x / (size - 1);
-      const idx = (y * size + x) * 4;
-      let r = 8;
-      let g = 11;
-      let b = 24;
+      const u = (2 * (x + 0.5)) / size - 1;
+      const [dx, dy, dz] = cubemapDir(faceIdx, u, v);
+      const len = Math.hypot(dx, dy, dz) || 1;
+      const nx = dx / len;
+      const ny = dy / len;
+      const nz = dz / len;
 
-      if (isTop) {
-        const d = Math.hypot(nx - 0.5, ny - 0.5);
-        const glow = Math.max(0, 1 - d * 1.45);
-        r = Math.round(10 + glow * 45);
-        g = Math.round(14 + glow * 28);
-        b = Math.round(30 + glow * 85);
-      } else if (isBottom) {
-        r = 6;
-        g = 8;
-        b = 18;
-      } else {
-        // Aurora dalga geçişi
-        const wave = Math.sin((nx + faceIdx * 0.25) * Math.PI * 2) * 0.14 + 0.42;
-        const band = Math.exp(-Math.pow((ny - wave) * 4.5, 2));
-        const band2 = Math.exp(-Math.pow((ny - (wave + 0.16)) * 5.2, 2));
-        const horizon = Math.max(0, 1 - Math.abs(ny - 0.55) * 2.1);
+      const az = Math.atan2(nx, nz); // -PI..PI (tam 360° sürekli!)
+      const el = Math.asin(Math.max(-1, Math.min(1, ny))); // -PI/2..PI/2
 
-        r = Math.min(255, Math.round(9 + band * 105 + band2 * 22 + horizon * 18));
-        g = Math.min(255, Math.round(13 + band * 58 + band2 * 175 + horizon * 24));
-        b = Math.min(255, Math.round(28 + band * 205 + band2 * 155 + horizon * 45));
+      // Derin uzay / gece gökyüzü temel gradyanı
+      const skyUp = Math.max(0, el / (Math.PI * 0.5));
+      const horizonGlow = Math.exp(-Math.pow((el - 0.02) * 5.2, 2));
+
+      let r = 7 + horizonGlow * 18 + (1 - skyUp) * 6;
+      let g = 10 + horizonGlow * 28 + (1 - skyUp) * 8;
+      let b = 22 + horizonGlow * 54 + (1 - skyUp) * 16;
+
+      // 360° periyodik çift katmanlı Aurora Borealis ışıkları (dikişsiz!)
+      if (el > -0.18) {
+        const w1 = 0.24 + Math.sin(az * 2.0 + 0.6) * 0.13 + Math.cos(az * 3.0 - 0.4) * 0.06;
+        const w2 = 0.14 + Math.cos(az * 2.0 - 1.1) * 0.11 + Math.sin(az * 4.0) * 0.05;
+        const curtain1 = Math.exp(-Math.pow((el - w1) * 6.5, 2)) * (0.55 + 0.45 * Math.sin(az * 5.0 + el * 6.0));
+        const curtain2 = Math.exp(-Math.pow((el - w2) * 7.5, 2)) * (0.55 + 0.45 * Math.cos(az * 4.0 - el * 5.0));
+        const shimmer = 0.72 + 0.28 * Math.sin(az * 14.0 + el * 8.0);
+
+        r += (curtain1 * 112 + curtain2 * 24) * shimmer;
+        g += (curtain1 * 56 + curtain2 * 172) * shimmer;
+        b += (curtain1 * 218 + curtain2 * 168) * shimmer;
       }
 
-      // Deterministik yıldızlar (üst yarıda)
-      if (!isBottom && (isTop || ny < 0.62)) {
-        const hash = Math.sin((x + faceIdx * 317) * 12.9898 + y * 78.233) * 43758.5453;
-        const frac = hash - Math.floor(hash);
-        if (frac > 0.9965) {
-          const bright = Math.round(180 + (frac - 0.9965) * 20000);
-          r = Math.min(255, r + bright);
-          g = Math.min(255, g + bright);
-          b = Math.min(255, b + bright);
+      // Sürekli 3D yön tabanlı yıldızlar (köşelerde kesilmez)
+      if (el > 0.04) {
+        const gx = Math.floor((nx + 1) * 150);
+        const gy = Math.floor((ny + 1) * 150);
+        const gz = Math.floor((nz + 1) * 150);
+        const h = Math.sin(gx * 127.1 + gy * 311.7 + gz * 74.7) * 43758.5453;
+        const frac = h - Math.floor(h);
+        if (frac > 0.992) {
+          const star = Math.min(1, (frac - 0.992) / 0.008) * Math.min(1, (el - 0.04) * 4.5);
+          r += star * 215;
+          g += star * 225;
+          b += star * 255;
         }
       }
 
-      rgba[idx] = r;
-      rgba[idx + 1] = g;
-      rgba[idx + 2] = b;
+      // 360° çok katmanlı uzak dağ silüetleri (ufkun hemen altında sinematik derinlik)
+      const farPeak =
+        -0.04 +
+        Math.sin(az * 3.0 + 0.5) * 0.055 +
+        Math.sin(az * 7.0 - 1.2) * 0.025 +
+        Math.cos(az * 13.0) * 0.012;
+      const nearPeak =
+        -0.11 +
+        Math.cos(az * 4.0 - 0.3) * 0.045 +
+        Math.sin(az * 9.0 + 1.8) * 0.022 +
+        Math.cos(az * 17.0) * 0.01;
+
+      if (el < farPeak) {
+        const rim = Math.exp(-Math.pow((farPeak - el) * 42, 2));
+        r = 10 + rim * 28;
+        g = 14 + rim * 36;
+        b = 30 + rim * 64;
+      }
+      if (el < nearPeak) {
+        const depth = Math.max(0, Math.min(1, (nearPeak - el) * 3.5));
+        r = 6 * (1 - depth * 0.4);
+        g = 8 * (1 - depth * 0.4);
+        b = 18 * (1 - depth * 0.3);
+      }
+
+      const idx = (y * size + x) * 4;
+      rgba[idx] = Math.max(0, Math.min(255, Math.round(r)));
+      rgba[idx + 1] = Math.max(0, Math.min(255, Math.round(g)));
+      rgba[idx + 2] = Math.max(0, Math.min(255, Math.round(b)));
       rgba[idx + 3] = 255;
     }
   }
   return encodeRgbaPng(size, size, rgba);
 }
 
-function generateModernButtonPng(mode) {
-  const w = 200;
-  const h = 20;
+function generateModernButtonPng(mode, w = 200, h = 24) {
   const rgba = Buffer.alloc(w * h * 4);
   for (let y = 0; y < h; y++) {
+    const ny = y / (h - 1);
     for (let x = 0; x < w; x++) {
       const idx = (y * w + x) * 4;
-      const isBorder = x === 0 || y === 0 || x === w - 1 || y === h - 1;
-      const isInnerGlow = x === 1 || y === 1 || x === w - 2 || y === h - 2;
       const nx = x / (w - 1);
+      // Köşeleri 2px yumuşat
+      const cornerDist =
+        (x < 2 && y < 2 && x + y < 2) ||
+        (x >= w - 2 && y < 2 && w - 1 - x + y < 2) ||
+        (x < 2 && y >= h - 2 && x + (h - 1 - y) < 2) ||
+        (x >= w - 2 && y >= h - 2 && w - 1 - x + (h - 1 - y) < 2);
+      if (cornerDist) {
+        rgba[idx + 3] = 0;
+        continue;
+      }
+
+      const isBorder = x === 0 || y === 0 || x === w - 1 || y === h - 1;
+      const isLeftAccent = x <= 3 && y >= 2 && y <= h - 3;
 
       if (mode === 'disabled') {
-        rgba[idx] = isBorder ? 45 : 18;
-        rgba[idx + 1] = isBorder ? 50 : 20;
-        rgba[idx + 2] = isBorder ? 68 : 32;
-        rgba[idx + 3] = isBorder ? 170 : 145;
+        rgba[idx] = isBorder ? 48 : 16;
+        rgba[idx + 1] = isBorder ? 52 : 18;
+        rgba[idx + 2] = isBorder ? 72 : 30;
+        rgba[idx + 3] = isBorder ? 160 : 140;
+      } else if (mode === 'primary' || mode === 'primary_hover') {
+        const boost = mode === 'primary_hover' ? 24 : 0;
+        rgba[idx] = Math.min(255, Math.round(108 + nx * (28 - 108) + boost));
+        rgba[idx + 1] = Math.min(255, Math.round(80 + nx * (198 - 80) + boost));
+        rgba[idx + 2] = Math.min(255, Math.round(240 + nx * (162 - 240) + boost));
+        rgba[idx + 3] = isBorder ? 255 : 238;
       } else if (mode === 'highlighted') {
-        if (isBorder) {
+        if (isBorder || isLeftAccent) {
           rgba[idx] = Math.round(124 + nx * (32 - 124));
           rgba[idx + 1] = Math.round(92 + nx * (214 - 92));
           rgba[idx + 2] = Math.round(255 + nx * (168 - 255));
           rgba[idx + 3] = 255;
         } else {
-          rgba[idx] = isInnerGlow ? 48 : 34;
-          rgba[idx + 1] = isInnerGlow ? 42 : 30;
-          rgba[idx + 2] = isInnerGlow ? 98 : 74;
-          rgba[idx + 3] = 232;
+          rgba[idx] = Math.round(30 + (1 - ny) * 14);
+          rgba[idx + 1] = Math.round(34 + (1 - ny) * 16);
+          rgba[idx + 2] = Math.round(74 + (1 - ny) * 24);
+          rgba[idx + 3] = 235;
         }
       } else {
         if (isBorder) {
-          rgba[idx] = 116;
-          rgba[idx + 1] = 102;
-          rgba[idx + 2] = 215;
-          rgba[idx + 3] = 205;
+          rgba[idx] = 110;
+          rgba[idx + 1] = 104;
+          rgba[idx + 2] = 185;
+          rgba[idx + 3] = 150;
         } else {
-          rgba[idx] = isInnerGlow ? 24 : 15;
-          rgba[idx + 1] = isInnerGlow ? 28 : 19;
-          rgba[idx + 2] = isInnerGlow ? 50 : 38;
-          rgba[idx + 3] = 215;
+          rgba[idx] = Math.round(14 + (1 - ny) * 8);
+          rgba[idx + 1] = Math.round(18 + (1 - ny) * 10);
+          rgba[idx + 2] = Math.round(36 + (1 - ny) * 14);
+          rgba[idx + 3] = 205;
         }
       }
     }
@@ -4402,13 +4461,136 @@ function generateModernButtonPng(mode) {
   return encodeRgbaPng(w, h, rgba);
 }
 
+function generateGlassSidebarPng(w = 64, h = 64) {
+  const rgba = Buffer.alloc(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      if (x === w - 1) {
+        // Sağ kenarda parlak aurora şerit çizgi
+        rgba[idx] = 124;
+        rgba[idx + 1] = 115;
+        rgba[idx + 2] = 245;
+        rgba[idx + 3] = 155;
+      } else {
+        rgba[idx] = 9;
+        rgba[idx + 1] = 13;
+        rgba[idx + 2] = 26;
+        rgba[idx + 3] = 205;
+      }
+    }
+  }
+  return encodeRgbaPng(w, h, rgba);
+}
+
+// 5x7 piksel font ile keskin, şeffaf arka planlı parlayan "LUMORA" + küp ikonu PNG üretici
+const PIXEL_FONT_5X7 = {
+  L: ['10000', '10000', '10000', '10000', '10000', '10000', '11111'],
+  U: ['10001', '10001', '10001', '10001', '10001', '10001', '01110'],
+  M: ['10001', '11011', '10101', '10101', '10001', '10001', '10001'],
+  O: ['01110', '10001', '10001', '10001', '10001', '10001', '01110'],
+  R: ['11110', '10001', '10001', '11110', '10100', '10010', '10001'],
+  A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
+  C: ['01110', '10001', '10000', '10000', '10000', '10001', '01110'],
+  I: ['11111', '00100', '00100', '00100', '00100', '00100', '11111'],
+  E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
+  N: ['10001', '11001', '10101', '10011', '10001', '10001', '10001'],
+  T: ['11111', '00100', '00100', '00100', '00100', '00100', '00100'],
+  ' ': ['00000', '00000', '00000', '00000', '00000', '00000', '00000']
+};
+
+function generateLumoraLogoPng(w = 320, h = 92) {
+  const rgba = Buffer.alloc(w * h * 4);
+  const putPx = (x, y, r, g, b, a = 255) => {
+    if (x < 0 || y < 0 || x >= w || y >= h) return;
+    const idx = (y * w + x) * 4;
+    rgba[idx] = r;
+    rgba[idx + 1] = g;
+    rgba[idx + 2] = b;
+    rgba[idx + 3] = a;
+  };
+
+  // Sol tarafta parlayan gradient Lumora rozet karesi
+  const bx = 12;
+  const by = 16;
+  const bs = 52;
+  for (let y = 0; y < bs; y++) {
+    for (let x = 0; x < bs; x++) {
+      const dx = Math.min(x, bs - 1 - x);
+      const dy = Math.min(y, bs - 1 - y);
+      if (dx + dy < 8) continue;
+      const t = (x + y) / (bs * 2);
+      const r = Math.round(124 + t * (32 - 124));
+      const g = Math.round(92 + t * (214 - 92));
+      const b = Math.round(255 + t * (168 - 255));
+      putPx(bx + x, by + y, r, g, b, 255);
+      const cx = Math.abs(x - bs / 2);
+      const cy = Math.abs(y - bs / 2);
+      const d = cx + cy;
+      if (d >= 12 && d <= 16) putPx(bx + x, by + y, 255, 255, 255, 245);
+    }
+  }
+
+  // Büyük "LUMORA" yazısı (ölçek 6x)
+  const word = 'LUMORA';
+  const scale = 6;
+  const startX = 80;
+  const startY = 18;
+  for (let ci = 0; ci < word.length; ci++) {
+    const glyph = PIXEL_FONT_5X7[word[ci]];
+    if (!glyph) continue;
+    for (let gy = 0; gy < 7; gy++) {
+      for (let gx = 0; gx < 5; gx++) {
+        if (glyph[gy][gx] !== '1') continue;
+        const t = (ci * 6 + gx) / (word.length * 6);
+        const r = Math.round(238 - t * 65);
+        const g = Math.round(232 + t * 20);
+        const b = Math.round(255 - t * 20);
+        for (let sy = 0; sy < scale; sy++) {
+          for (let sx = 0; sx < scale; sx++) {
+            const px = startX + ci * (6 * scale) + gx * scale + sx;
+            const py = startY + gy * scale + sy;
+            putPx(px + 2, py + 2, 12, 10, 32, 175);
+            putPx(px, py, r, g, b, 255);
+          }
+        }
+      }
+    }
+  }
+
+  // Alt başlık: "CLIENT" (ölçek 2x, turkuaz)
+  const sub = 'CLIENT';
+  const subScale = 2;
+  const subX = 82;
+  const subY = 66;
+  for (let ci = 0; ci < sub.length; ci++) {
+    const glyph = PIXEL_FONT_5X7[sub[ci]];
+    if (!glyph) continue;
+    for (let gy = 0; gy < 7; gy++) {
+      for (let gx = 0; gx < 5; gx++) {
+        if (glyph[gy][gx] !== '1') continue;
+        for (let sy = 0; sy < subScale; sy++) {
+          for (let sx = 0; sx < subScale; sx++) {
+            putPx(subX + ci * (8 * subScale) + gx * subScale + sx, subY + gy * subScale + sy, 32, 214, 168, 245);
+          }
+        }
+      }
+    }
+  }
+
+  return encodeRgbaPng(w, h, rgba);
+}
+
 function buildLumoraMenuPackZip(destZipPath) {
   const zip = new AdmZip();
+  // Hem klasik 1.20–1.21.8 (pack_format + supported_formats) hem de yeni 1.21.9 / 26.x (min_format + max_format) tam uyumlu!
   const mcmeta = {
     pack: {
       pack_format: 46,
-      supported_formats: { min_inclusive: 15, max_inclusive: 64 },
-      description: '§dLumora §bMain Menu Theme §7(Aurora Panorama & Modern UI)'
+      min_format: 15,
+      max_format: 999,
+      supported_formats: [15, 999],
+      description: '§dLumora §bClient UI v2 §7(360° Aurora Panorama & Modern Glass UI)'
     }
   };
   zip.addFile('pack.mcmeta', Buffer.from(JSON.stringify(mcmeta, null, 2), 'utf8'));
@@ -4418,43 +4600,291 @@ function buildLumoraMenuPackZip(destZipPath) {
     zip.addFile('pack.png', fs.readFileSync(iconFile));
   }
 
+  // Dikişsiz 360° 3D küp-harita panorama yüzeyleri
   for (let i = 0; i < 6; i++) {
     zip.addFile(
       `assets/minecraft/textures/gui/title/background/panorama_${i}.png`,
-      generatePanoramaFacePng(i, 256)
+      generatePanoramaFacePng(i, 384)
     );
   }
 
   // Yumuşak karartma katmanı (panorama_overlay.png)
   const overlay = Buffer.alloc(16 * 16 * 4);
   for (let i = 0; i < overlay.length; i += 4) {
-    overlay[i] = 8;
-    overlay[i + 1] = 10;
-    overlay[i + 2] = 22;
-    overlay[i + 3] = 64;
+    overlay[i] = 6;
+    overlay[i + 1] = 8;
+    overlay[i + 2] = 20;
+    overlay[i + 3] = 48;
   }
   zip.addFile('assets/minecraft/textures/gui/title/background/panorama_overlay.png', encodeRgbaPng(16, 16, overlay));
 
-  // Modern cam buton dokuları (MC 1.20.2+ sprite sistemi)
-  zip.addFile('assets/minecraft/textures/gui/sprites/widget/button.png', generateModernButtonPng('normal'));
-  zip.addFile('assets/minecraft/textures/gui/sprites/widget/button_highlighted.png', generateModernButtonPng('highlighted'));
-  zip.addFile('assets/minecraft/textures/gui/sprites/widget/button_disabled.png', generateModernButtonPng('disabled'));
+  // Modern cam buton dokuları (MC 1.20.2+ ve 26.x sprite sistemi)
+  zip.addFile('assets/minecraft/textures/gui/sprites/widget/button.png', generateModernButtonPng('normal', 200, 20));
+  zip.addFile('assets/minecraft/textures/gui/sprites/widget/button_highlighted.png', generateModernButtonPng('highlighted', 200, 20));
+  zip.addFile('assets/minecraft/textures/gui/sprites/widget/button_disabled.png', generateModernButtonPng('disabled', 200, 20));
 
   // Özel Lumora splash yazıları
   const splashes = [
-    'Lumora Launcher ile oynanıyor!',
+    'Lumora Client UI Active!',
     'Open Source & Fast!',
-    'Aurora Vibes!',
+    'Aurora 360° Panorama!',
     'Modrinth + CurseForge Ready!',
     '3D Skin Studio Inside!',
     'Zero Ads, Pure Minecraft!',
-    'Low-RAM Mode Active!',
-    'lumora-launcher on GitHub!'
+    'Low-RAM Mode Ready!'
   ].join('\n');
   zip.addFile('assets/minecraft/texts/splashes.txt', Buffer.from(splashes, 'utf8'));
 
   fs.mkdirSync(path.dirname(destZipPath), { recursive: true });
   zip.writeZip(destZipPath);
+}
+
+// LabyMod / Badlion tarzı sol cam menü + açılış fade-in animasyonu + 3D canlı oyuncu karakterli FancyMenu v3 düzeni
+function writeLumoraFancyMenuLayout(instDir) {
+  const fmRoot = path.join(instDir, 'config', 'fancymenu');
+  const assetsDir = path.join(fmRoot, 'assets');
+  const customDir = path.join(fmRoot, 'customization');
+  fs.mkdirSync(assetsDir, { recursive: true });
+  fs.mkdirSync(customDir, { recursive: true });
+
+  fs.writeFileSync(path.join(assetsDir, 'lumora_logo.png'), generateLumoraLogoPng(320, 92));
+  fs.writeFileSync(path.join(assetsDir, 'lumora_sidebar.png'), generateGlassSidebarPng(64, 64));
+  fs.writeFileSync(path.join(assetsDir, 'lumora_btn_normal.png'), generateModernButtonPng('normal', 200, 24));
+  fs.writeFileSync(path.join(assetsDir, 'lumora_btn_hover.png'), generateModernButtonPng('highlighted', 200, 24));
+  fs.writeFileSync(path.join(assetsDir, 'lumora_btn_play.png'), generateModernButtonPng('primary', 200, 26));
+  fs.writeFileSync(path.join(assetsDir, 'lumora_btn_play_hover.png'), generateModernButtonPng('primary_hover', 200, 26));
+
+  const nowTs = Date.now();
+  const layoutContent = `type = fancymenu_layout
+
+layout-meta {
+  identifier = title_screen
+  render_custom_elements_behind_vanilla = false
+  last_edited_time = ${nowTs}
+  is_enabled = true
+  randommode = false
+  randomgroup = 1
+  randomonlyfirsttime = false
+  layout_index = 0
+  [loading_requirement_container_meta:lumora-root] = [groups:][instances:]
+}
+
+customization {
+  action = backgroundoptions
+  keepaspectratio = false
+}
+
+scroll_list_customization {
+  preserve_scroll_list_header_footer_aspect_ratio = true
+  render_scroll_list_header_shadow = true
+  render_scroll_list_footer_shadow = true
+  show_scroll_list_header_footer_preview_in_editor = false
+  repeat_scroll_list_header_texture = false
+  repeat_scroll_list_footer_texture = false
+}
+
+element {
+  source = [source:local]/config/fancymenu/assets/lumora_sidebar.png
+  repeat_texture = false
+  nine_slice_texture = false
+  element_type = image
+  instance_identifier = lumora_left_glass_panel
+  appearance_delay = no_delay
+  fade_in_v2 = first_time
+  fade_in_speed = 1.4
+  fade_out = false
+  orientation = top-left
+  x = 0
+  y = 0
+  width = 192
+  height = 100%
+  is_hidden = false
+}
+
+element {
+  source = [source:local]/config/fancymenu/assets/lumora_logo.png
+  repeat_texture = false
+  nine_slice_texture = false
+  element_type = image
+  instance_identifier = lumora_brand_logo
+  appearance_delay = first_time
+  appearance_delay_seconds = 0.15
+  fade_in_v2 = first_time
+  fade_in_speed = 1.2
+  fade_out = false
+  orientation = top-left
+  x = 16
+  y = 22
+  width = 160
+  height = 46
+  is_hidden = false
+}
+
+element {
+  auto_skin = true
+  auto_cape = true
+  slim = false
+  skin_source = [source:local]/config/fancymenu/assets/lumora_logo.png
+  scale = 52
+  parrot = false
+  crouching = false
+  follow_mouse = true
+  showname = true
+  headrotationx = 0.0
+  headrotationy = 0.0
+  bodyrotationx = 0.0
+  bodyrotationy = -20.0
+  element_type = player_entity_v2
+  instance_identifier = lumora_3d_player
+  appearance_delay = first_time
+  appearance_delay_seconds = 0.25
+  fade_in_v2 = first_time
+  fade_in_speed = 1.1
+  fade_out = false
+  orientation = mid-right
+  x = -125
+  y = -48
+  width = 64
+  height = 110
+  is_hidden = false
+}
+
+vanilla_button {
+  button_element_executable_block_identifier = lumora-sp-exec
+  [executable_block:lumora-sp-exec][type:generic] = [executables:]
+  backgroundnormal = [source:local]/config/fancymenu/assets/lumora_btn_play.png
+  backgroundhovered = [source:local]/config/fancymenu/assets/lumora_btn_play_hover.png
+  restartbackgroundanimations = true
+  loopbackgroundanimations = true
+  nine_slice_custom_background = false
+  instance_identifier = mc_titlescreen_singleplayer_button
+  appearance_delay = first_time
+  appearance_delay_seconds = 0.2
+  fade_in_v2 = first_time
+  fade_in_speed = 1.4
+  orientation = mid-left
+  x = 18
+  y = -58
+  width = 156
+  height = 24
+  is_hidden = false
+}
+
+vanilla_button {
+  button_element_executable_block_identifier = lumora-mp-exec
+  [executable_block:lumora-mp-exec][type:generic] = [executables:]
+  backgroundnormal = [source:local]/config/fancymenu/assets/lumora_btn_normal.png
+  backgroundhovered = [source:local]/config/fancymenu/assets/lumora_btn_hover.png
+  restartbackgroundanimations = true
+  loopbackgroundanimations = true
+  nine_slice_custom_background = false
+  instance_identifier = mc_titlescreen_multiplayer_button
+  appearance_delay = first_time
+  appearance_delay_seconds = 0.28
+  fade_in_v2 = first_time
+  fade_in_speed = 1.4
+  orientation = mid-left
+  x = 18
+  y = -28
+  width = 156
+  height = 24
+  is_hidden = false
+}
+
+vanilla_button {
+  button_element_executable_block_identifier = lumora-opt-exec
+  [executable_block:lumora-opt-exec][type:generic] = [executables:]
+  backgroundnormal = [source:local]/config/fancymenu/assets/lumora_btn_normal.png
+  backgroundhovered = [source:local]/config/fancymenu/assets/lumora_btn_hover.png
+  restartbackgroundanimations = true
+  loopbackgroundanimations = true
+  nine_slice_custom_background = false
+  instance_identifier = mc_titlescreen_options_button
+  appearance_delay = first_time
+  appearance_delay_seconds = 0.36
+  fade_in_v2 = first_time
+  fade_in_speed = 1.4
+  orientation = mid-left
+  x = 18
+  y = 2
+  width = 156
+  height = 24
+  is_hidden = false
+}
+
+vanilla_button {
+  button_element_executable_block_identifier = lumora-quit-exec
+  [executable_block:lumora-quit-exec][type:generic] = [executables:]
+  backgroundnormal = [source:local]/config/fancymenu/assets/lumora_btn_normal.png
+  backgroundhovered = [source:local]/config/fancymenu/assets/lumora_btn_hover.png
+  restartbackgroundanimations = true
+  loopbackgroundanimations = true
+  nine_slice_custom_background = false
+  instance_identifier = mc_titlescreen_quit_button
+  appearance_delay = first_time
+  appearance_delay_seconds = 0.44
+  fade_in_v2 = first_time
+  fade_in_speed = 1.4
+  orientation = mid-left
+  x = 18
+  y = 32
+  width = 156
+  height = 24
+  is_hidden = false
+}
+
+vanilla_button {
+  instance_identifier = mc_titlescreen_realms_button
+  is_hidden = true
+}
+
+vanilla_button {
+  instance_identifier = title_screen_logo
+  is_hidden = true
+}
+
+vanilla_button {
+  instance_identifier = title_screen_splash
+  is_hidden = true
+}
+
+vanilla_button {
+  instance_identifier = mc_titlescreen_language_button
+  orientation = bottom-left
+  x = 18
+  y = -34
+  width = 20
+  height = 20
+  is_hidden = false
+}
+
+vanilla_button {
+  instance_identifier = mc_titlescreen_accessibility_button
+  orientation = bottom-left
+  x = 44
+  y = -34
+  width = 20
+  height = 20
+  is_hidden = false
+}
+`;
+  fs.writeFileSync(path.join(customDir, LUMORA_FM_LAYOUT_FILE), layoutContent, 'utf8');
+
+  // Üstteki FancyMenu düzenleme çubuğunu varsayılan olarak gizle (temiz client görünümü)
+  const fmOptsPath = path.join(fmRoot, 'options.txt');
+  if (!fs.existsSync(fmOptsPath)) {
+    fs.writeFileSync(
+      fmOptsPath,
+      '##[general]\nB:show_customization_overlay = false;\nB:enable_custom_loading_screen = true;\n',
+      'utf8'
+    );
+  }
+}
+
+function hasFancyMenuInstalled(instDir) {
+  const modsDir = path.join(instDir, 'mods');
+  if (!fs.existsSync(modsDir)) return false;
+  return fs.readdirSync(modsDir).some((f) => /fancymenu/i.test(f) && /\.jar$/i.test(f));
 }
 
 function readResourcePacksFromOptions(optionsPath) {
@@ -4491,6 +4921,19 @@ function setMenuPackInOptions(optionsPath, enable) {
   const newLine = `resourcePacks:${JSON.stringify(packs)}`;
   if (idx !== -1) lines[idx] = newLine;
   else lines.push(newLine);
+
+  // Minecraft 26.x / 1.21.9+ incompatibleResourcePacks listesinden de temizle ki oyun açılınca anında aktif olsun!
+  const incIdx = lines.findIndex((l) => l.startsWith('incompatibleResourcePacks:'));
+  if (incIdx !== -1) {
+    const mInc = lines[incIdx].match(/^incompatibleResourcePacks:\[(.*)\]$/);
+    if (mInc) {
+      try {
+        const incList = JSON.parse(`[${mInc[1]}]`).filter((p) => p !== LUMORA_MENU_PACK_ENTRY);
+        lines[incIdx] = `incompatibleResourcePacks:${JSON.stringify(incList)}`;
+      } catch {}
+    }
+  }
+
   fs.mkdirSync(path.dirname(optionsPath), { recursive: true });
   fs.writeFileSync(optionsPath, lines.filter((l, i, arr) => i < arr.length - 1 || l !== '').join('\n') + '\n', 'utf8');
 }
@@ -4500,20 +4943,56 @@ ipcMain.handle('menuPack:status', (_e, { instanceId }) => {
     const instDir = getInstanceDir(instanceId || 'default-vanilla');
     const zipExists = fs.existsSync(path.join(instDir, 'resourcepacks', LUMORA_MENU_PACK_FILE));
     const packs = readResourcePacksFromOptions(path.join(instDir, 'options.txt'));
-    return { ok: true, enabled: zipExists && packs.includes(LUMORA_MENU_PACK_ENTRY) };
+    const fmActive =
+      hasFancyMenuInstalled(instDir) &&
+      fs.existsSync(path.join(instDir, 'config', 'fancymenu', 'customization', LUMORA_FM_LAYOUT_FILE));
+    return {
+      ok: true,
+      enabled: zipExists && packs.includes(LUMORA_MENU_PACK_ENTRY),
+      clientUiActive: fmActive
+    };
   } catch {
-    return { ok: true, enabled: false };
+    return { ok: true, enabled: false, clientUiActive: false };
   }
 });
 
-ipcMain.handle('menuPack:toggle', (_e, { instanceId, enabled }) => {
+ipcMain.handle('menuPack:toggle', async (_e, { instanceId, enabled }) => {
   try {
+    const inst = loadInstances().find((x) => x.id === (instanceId || 'default-vanilla'));
     const instDir = getInstanceDir(instanceId || 'default-vanilla');
     const zipPath = path.join(instDir, 'resourcepacks', LUMORA_MENU_PACK_FILE);
     const optionsPath = path.join(instDir, 'options.txt');
+    const fmLayoutPath = path.join(instDir, 'config', 'fancymenu', 'customization', LUMORA_FM_LAYOUT_FILE);
+
+    let clientUiInstalled = false;
     if (enabled) {
       buildLumoraMenuPackZip(zipPath);
       setMenuPackInOptions(optionsPath, true);
+
+      // Modlu profilde LabyMod/Badlion tarzı FancyMenu v3 düzeni + açılış animasyonunu kur
+      if (inst && inst.loader && inst.loader !== 'vanilla' && inst.loader !== 'optifine') {
+        try {
+          if (!hasFancyMenuInstalled(instDir)) {
+            await installModrinthProject({
+              instance: inst,
+              projectId: 'fancymenu',
+              title: 'FancyMenu',
+              iconUrl: null,
+              author: 'Keksuccino',
+              projectType: 'mod'
+            });
+          }
+          if (hasFancyMenuInstalled(instDir)) {
+            writeLumoraFancyMenuLayout(instDir);
+            clientUiInstalled = true;
+          }
+        } catch (fmErr) {
+          send('game:log', {
+            level: 'debug',
+            msg: `[Lumora Client UI]: FancyMenu kurulamadı (${fmErr.message}), v2 Resource Pack ile devam ediliyor.`
+          });
+        }
+      }
     } else {
       setMenuPackInOptions(optionsPath, false);
       if (fs.existsSync(zipPath)) {
@@ -4521,8 +5000,13 @@ ipcMain.handle('menuPack:toggle', (_e, { instanceId, enabled }) => {
           fs.unlinkSync(zipPath);
         } catch {}
       }
+      if (fs.existsSync(fmLayoutPath)) {
+        try {
+          fs.unlinkSync(fmLayoutPath);
+        } catch {}
+      }
     }
-    return { ok: true, enabled: !!enabled };
+    return { ok: true, enabled: !!enabled, clientUiActive: clientUiInstalled };
   } catch (err) {
     return { ok: false, error: err.message || String(err) };
   }

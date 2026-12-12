@@ -2640,8 +2640,9 @@ $('btnAddServer').onclick = async () => {
   refreshServers();
 };
 
-// ---------------- Bento Hızlı Erişim & Lumora Oyun İçi Menü Teması (v1.5.0) ----------------
+// ---------------- Bento Hızlı Erişim & Lumora Oyun İçi Menü Teması (v1.6.0-beta) ----------------
 let homeMenuPackEnabled = false;
+let homeClientUiActive = false;
 
 async function syncHomeMenuPackUI() {
   const btn = $('btnHomeMenuPack');
@@ -2650,25 +2651,38 @@ async function syncHomeMenuPackUI() {
   try {
     const res = await window.api.getMenuPackStatus(activeInstanceId);
     homeMenuPackEnabled = Boolean(res && res.enabled);
+    homeClientUiActive = Boolean(res && res.clientUiActive);
   } catch {
     homeMenuPackEnabled = false;
+    homeClientUiActive = false;
   }
   btn.classList.toggle('active', homeMenuPackEnabled);
-  lbl.textContent = i18nT(homeMenuPackEnabled ? 'mp_on' : 'mp_off');
+  lbl.textContent = i18nT(homeClientUiActive ? 'mp_on_client' : homeMenuPackEnabled ? 'mp_on' : 'mp_off');
 }
 
 if ($('btnHomeMenuPack')) {
   $('btnHomeMenuPack').onclick = async () => {
     const btn = $('btnHomeMenuPack');
+    const lbl = $('homeMenuPackLabel');
     btn.disabled = true;
     const nextState = !homeMenuPackEnabled;
+    if (nextState && lbl) lbl.textContent = i18nT('mp_installing');
     const res = await window.api.toggleMenuPack(activeInstanceId, nextState);
     btn.disabled = false;
-    if (!res || !res.ok) return toast((res && res.error) || 'Menu pack error', true);
+    if (!res || !res.ok) {
+      if (lbl) lbl.textContent = i18nT(homeMenuPackEnabled ? 'mp_on' : 'mp_off');
+      return toast((res && res.error) || 'Menu pack error', true);
+    }
     homeMenuPackEnabled = !!res.enabled;
+    homeClientUiActive = !!res.clientUiActive;
     btn.classList.toggle('active', homeMenuPackEnabled);
-    $('homeMenuPackLabel').textContent = i18nT(homeMenuPackEnabled ? 'mp_on' : 'mp_off');
-    toast(i18nT(homeMenuPackEnabled ? 'mp_toast_on' : 'mp_toast_off'));
+    if (lbl) lbl.textContent = i18nT(homeClientUiActive ? 'mp_on_client' : homeMenuPackEnabled ? 'mp_on' : 'mp_off');
+    if (homeClientUiActive) {
+      await refreshInstances();
+      toast(i18nT('mp_toast_client_on'));
+    } else {
+      toast(i18nT(homeMenuPackEnabled ? 'mp_toast_on' : 'mp_toast_off'));
+    }
   };
 }
 

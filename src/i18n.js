@@ -2087,10 +2087,51 @@
     }
   };
 
+  const V160_TRANSLATIONS = {
+    tr: {
+      mp_on_client: '✨ Lumora Client UI: Açık (Özel Menü + İntro)',
+      mp_installing: '⏳ Lumora Client UI kuruluyor...',
+      mp_toast_client_on: '✨ Lumora Client UI (FancyMenu LabyMod/Badlion düzeni + 360° Aurora Panorama) aktif edildi!'
+    },
+    en: {
+      mp_on_client: '✨ Lumora Client UI: ON (Custom Menu + Intro)',
+      mp_installing: '⏳ Installing Lumora Client UI...',
+      mp_toast_client_on: '✨ Lumora Client UI (LabyMod-style Sidebar + 360° Aurora Panorama) enabled!'
+    },
+    de: {
+      mp_on_client: '✨ Lumora Client UI: AN (Menü + Intro)',
+      mp_installing: '⏳ Installiere Lumora Client UI...',
+      mp_toast_client_on: '✨ Lumora Client UI (Sidebar-Menü + 360° Aurora Panorama) aktiviert!'
+    },
+    es: {
+      mp_on_client: '✨ Lumora Client UI: SÍ (Menú + Intro)',
+      mp_installing: '⏳ Instalando Lumora Client UI...',
+      mp_toast_client_on: '✨ ¡Lumora Client UI (Menú lateral + Panorama Aurora 360°) activado!'
+    },
+    ru: {
+      mp_on_client: '✨ Lumora Client UI: ВКЛ (Меню + Интро)',
+      mp_installing: '⏳ Установка Lumora Client UI...',
+      mp_toast_client_on: '✨ Lumora Client UI (Боковое меню + 360° панорама Aurora) включён!'
+    },
+    fr: {
+      mp_on_client: '✨ Lumora Client UI : ON (Menu + Intro)',
+      mp_installing: '⏳ Installation de Lumora Client UI...',
+      mp_toast_client_on: '✨ Lumora Client UI (Barre latérale + Panorama Aurora 360°) activé !'
+    },
+    pt: {
+      mp_on_client: '✨ Lumora Client UI: ON (Menu + Intro)',
+      mp_installing: '⏳ Instalando Lumora Client UI...',
+      mp_toast_client_on: '✨ Lumora Client UI (Menu lateral + Panorama Aurora 360°) ativado!'
+    }
+  };
+
   for (const [k, obj] of Object.entries(V140_TRANSLATIONS)) {
     if (EXTRA_TRANSLATIONS[k]) Object.assign(EXTRA_TRANSLATIONS[k], obj);
   }
   for (const [k, obj] of Object.entries(V150_TRANSLATIONS)) {
+    if (EXTRA_TRANSLATIONS[k]) Object.assign(EXTRA_TRANSLATIONS[k], obj);
+  }
+  for (const [k, obj] of Object.entries(V160_TRANSLATIONS)) {
     if (EXTRA_TRANSLATIONS[k]) Object.assign(EXTRA_TRANSLATIONS[k], obj);
   }
 
