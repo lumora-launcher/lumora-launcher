@@ -30,18 +30,20 @@
     </div>
   </div>
 
-  <!-- Arka plan efektleri -->
+  <!-- Arka plan sahnesi & efektleri -->
   <div class="bg">
+    <div class="hero-scene-bg"></div>
+    <div class="hero-scene-tint"></div>
+    <div class="hero-scene-vignette"></div>
     <div class="blob b1"></div>
     <div class="blob b2"></div>
     <div class="blob b3"></div>
     <div class="particles">
       <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
     </div>
-    <div class="grid"></div>
   </div>
 
-  <!-- Başlık çubuğu -->
+  <!-- Üst Oyun İstemcisi Başlık Çubuğu & Navigasyon -->
   <header class="titlebar">
     <div class="brand">
       <div class="logo">
@@ -49,33 +51,83 @@
       </div>
       <span class="brand-name">Lumora</span>
       <span class="beta-pill" id="betaChannelBadge" title="Beta Önizleme Kanalı — Normal sürümden bağımsız kurulur">🧪 BETA</span>
-      <span class="version-pill" id="appVersionBadge" title="Güncellemeleri kontrol et">v1.6.1-beta</span>
+      <span class="version-pill" id="appVersionBadge" title="Güncellemeleri kontrol et">v2.0.0-beta</span>
     </div>
 
-    <div class="titlebar-quick">
-      <button type="button" class="cmd-k-pill" id="btnOpenCmdPalette" title="Hızlı Komut Paleti (Ctrl+K)">🔍 <span>Ctrl+K</span></button>
-      <select id="titlebarLangSelect" class="titlebar-lang-select" title="Dil / Language">
-        <option value="tr">🇹🇷 TR</option>
-        <option value="en">🇬🇧 EN</option>
-        <option value="de">🇩🇪 DE</option>
-        <option value="es">🇪🇸 ES</option>
-        <option value="ru">🇷🇺 RU</option>
-        <option value="fr">🇫🇷 FR</option>
-        <option value="pt">🇧🇷 PT</option>
-      </select>
-      <div class="theme-dots" title="Hızlı Tema Değiştir">
-        <button class="theme-dot" data-quick-theme="aurora" title="Aurora (Mor & Turkuaz)" style="--dot1:#7c5cff;--dot2:#20d6a8"></button>
-        <button class="theme-dot" data-quick-theme="emerald" title="Zümrüt (Creeper Yeşili)" style="--dot1:#10b981;--dot2:#84cc16"></button>
-        <button class="theme-dot" data-quick-theme="nether" title="Nether (Kızıl & Ateş)" style="--dot1:#ff4d4d;--dot2:#ff9f1c"></button>
-        <button class="theme-dot" data-quick-theme="cyber" title="Cyberpunk (Neon Pembe & Mavi)" style="--dot1:#ff2a85;--dot2:#00f0ff"></button>
-        <button class="theme-dot" data-quick-theme="frost" title="Buzul (Safir & Gökyüzü)" style="--dot1:#38bdf8;--dot2:#818cf8"></button>
+    <nav class="sidebar main-nav">
+      <button class="nav-btn primary-nav active" data-page="home" title="Oyna">
+        <svg viewBox="0 0 24 24"><path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14Z"/></svg>
+        <span>Oyna</span>
+      </button>
+      <button class="nav-btn primary-nav" data-page="instances" title="İzole Profiller (Instances)">
+        <svg viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5Zm0 13-10-5v2l10 5 10-5v-2l-10 5Zm0 4-10-5v2l10 5 10-5v-2l-10 5Z"/></svg>
+        <span>Profiller</span>
+      </button>
+      <button class="nav-btn primary-nav" data-page="modrinth" title="Modrinth Mağazası (Mod, Modpack, Shader, Kaynak Paketi)">
+        <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm1 14.93V14h-2v2.93A8 8 0 0 1 4.07 11H7V9H4.07A8 8 0 0 1 11 4.07V7h2V4.07A8 8 0 0 1 19.93 11H17v2h2.93A8 8 0 0 1 13 16.93Z"/></svg>
+        <span>Modrinth</span>
+      </button>
+      <button class="nav-btn primary-nav" data-page="servers" title="Sunucu Listesi, Canlı Ping ve Tek Tıkla Bağlan">
+        <svg viewBox="0 0 24 24"><path d="M4 4h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm0 8h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2Zm3-5a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 8a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z"/></svg>
+        <span>Sunucular</span>
+      </button>
+      <button class="nav-btn primary-nav" data-page="news" title="Minecraft Haberleri & Yama Notları">
+        <svg viewBox="0 0 24 24"><path d="M4 5h16a2 2 0 0 1 2 2v10a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V7a2 2 0 0 1 2-2Zm2 4v2h6V9H6Zm0 4v2h12v-2H6Zm8-4v2h4V9h-4Z"/></svg>
+        <span>Haberler</span>
+      </button>
+
+      <span class="nav-divider" aria-hidden="true"></span>
+
+      <button class="nav-btn util-nav" data-page="settings" title="Ayarlar">
+        <svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1L11 21h4l.4-2.9a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5L19.4 13ZM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z" transform="translate(-1 0)"/></svg>
+        <span>Ayarlar</span>
+      </button>
+      <button class="nav-btn util-nav" data-page="updates" title="Güncellemeler">
+        <span class="nav-badge" id="navUpdateDot"></span>
+        <svg viewBox="0 0 24 24"><path d="M12 4V1L8 5l4 4V6c3.3 0 6 2.7 6 6 0 1-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8Zm0 14c-3.3 0-6-2.7-6-6 0-1 .25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3Z"/></svg>
+        <span>Güncelle</span>
+      </button>
+      <button class="nav-btn util-nav" data-page="console" title="Konsol">
+        <svg viewBox="0 0 24 24"><path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm0 2v12h16V6H4Zm2.3 2.3L10 12l-3.7 3.7-1.4-1.4L7.2 12 4.9 9.7l1.4-1.4ZM11 15h6v2h-6v-2Z"/></svg>
+        <span>Konsol</span>
+      </button>
+      <div class="spacer"></div>
+      <button class="nav-btn util-nav" id="btnFolder" title="Aktif profil klasörünü aç">
+        <svg viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2Z"/></svg>
+        <span>Klasör</span>
+      </button>
+    </nav>
+
+    <div class="titlebar-right">
+      <div class="titlebar-quick">
+        <button type="button" class="cmd-k-pill" id="btnOpenCmdPalette" title="Hızlı Komut Paleti (Ctrl+K)">🔍 <span>Ctrl+K</span></button>
+        <select id="titlebarLangSelect" class="titlebar-lang-select" title="Dil / Language">
+          <option value="tr">🇹🇷 TR</option>
+          <option value="en">🇬🇧 EN</option>
+          <option value="de">🇩🇪 DE</option>
+          <option value="es">🇪🇸 ES</option>
+          <option value="ru">🇷🇺 RU</option>
+          <option value="fr">🇫🇷 FR</option>
+          <option value="pt">🇧🇷 PT</option>
+        </select>
+        <div class="theme-dots" title="Hızlı Tema Değiştir">
+          <button class="theme-dot" data-quick-theme="aurora" title="Aurora (Mor & Turkuaz)" style="--dot1:#7c5cff;--dot2:#20d6a8"></button>
+          <button class="theme-dot" data-quick-theme="emerald" title="Zümrüt (Creeper Yeşili)" style="--dot1:#10b981;--dot2:#84cc16"></button>
+          <button class="theme-dot" data-quick-theme="nether" title="Nether (Kızıl & Ateş)" style="--dot1:#ff4d4d;--dot2:#ff9f1c"></button>
+          <button class="theme-dot" data-quick-theme="cyber" title="Cyberpunk (Neon Pembe & Mavi)" style="--dot1:#ff2a85;--dot2:#00f0ff"></button>
+          <button class="theme-dot" data-quick-theme="frost" title="Buzul (Safir & Gökyüzü)" style="--dot1:#38bdf8;--dot2:#818cf8"></button>
+        </div>
       </div>
-    </div>
 
-    <div class="win-controls">
-      <button id="btnMin" title="Küçült"><svg viewBox="0 0 12 12"><rect x="2" y="5.5" width="8" height="1"/></svg></button>
-      <button id="btnMax" title="Büyüt"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" fill="none" stroke="currentColor"/></svg></button>
-      <button id="btnClose" class="close" title="Kapat"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7m0-7l-7 7" stroke="currentColor" stroke-width="1.2"/></svg></button>
+      <button type="button" class="topbar-avatar-btn" id="topbarAvatarBtn" title="Skin Stüdyosunu Aç">
+        <img id="avatar" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="avatar" />
+      </button>
+
+      <div class="win-controls">
+        <button id="btnMin" title="Küçült"><svg viewBox="0 0 12 12"><rect x="2" y="5.5" width="8" height="1"/></svg></button>
+        <button id="btnMax" title="Büyüt"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" fill="none" stroke="currentColor"/></svg></button>
+        <button id="btnClose" class="close" title="Kapat"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7m0-7l-7 7" stroke="currentColor" stroke-width="1.2"/></svg></button>
+      </div>
     </div>
   </header>
 
@@ -92,152 +144,126 @@
   </div>
 
   <div class="layout">
-    <!-- Kenar çubuğu -->
-    <nav class="sidebar">
-      <button class="nav-btn active" data-page="home" title="Oyna">
-        <svg viewBox="0 0 24 24"><path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14Z"/></svg>
-        <span>Oyna</span>
-      </button>
-      <button class="nav-btn" data-page="instances" title="İzole Profiller (Instances)">
-        <svg viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5Zm0 13-10-5v2l10 5 10-5v-2l-10 5Zm0 4-10-5v2l10 5 10-5v-2l-10 5Z"/></svg>
-        <span>Profiller</span>
-      </button>
-      <button class="nav-btn" data-page="modrinth" title="Modrinth Mağazası (Mod, Modpack, Shader, Kaynak Paketi)">
-        <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm1 14.93V14h-2v2.93A8 8 0 0 1 4.07 11H7V9H4.07A8 8 0 0 1 11 4.07V7h2V4.07A8 8 0 0 1 19.93 11H17v2h2.93A8 8 0 0 1 13 16.93Z"/></svg>
-        <span>Modrinth</span>
-      </button>
-      <button class="nav-btn" data-page="servers" title="Sunucu Listesi, Canlı Ping ve Tek Tıkla Bağlan">
-        <svg viewBox="0 0 24 24"><path d="M4 4h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm0 8h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2Zm3-5a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 8a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z"/></svg>
-        <span>Sunucular</span>
-      </button>
-      <button class="nav-btn" data-page="news" title="Minecraft Haberleri & Yama Notları">
-        <svg viewBox="0 0 24 24"><path d="M4 5h16a2 2 0 0 1 2 2v10a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V7a2 2 0 0 1 2-2Zm2 4v2h6V9H6Zm0 4v2h12v-2H6Zm8-4v2h4V9h-4Z"/></svg>
-        <span>Haberler</span>
-      </button>
-      <button class="nav-btn" data-page="settings" title="Ayarlar">
-        <svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1L11 21h4l.4-2.9a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5L19.4 13ZM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z" transform="translate(-1 0)"/></svg>
-        <span>Ayarlar</span>
-      </button>
-      <button class="nav-btn" data-page="updates" title="Güncellemeler">
-        <span class="nav-badge" id="navUpdateDot"></span>
-        <svg viewBox="0 0 24 24"><path d="M12 4V1L8 5l4 4V6c3.3 0 6 2.7 6 6 0 1-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8Zm0 14c-3.3 0-6-2.7-6-6 0-1 .25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3Z"/></svg>
-        <span>Güncelle</span>
-      </button>
-      <button class="nav-btn" data-page="console" title="Konsol">
-        <svg viewBox="0 0 24 24"><path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm0 2v12h16V6H4Zm2.3 2.3L10 12l-3.7 3.7-1.4-1.4L7.2 12 4.9 9.7l1.4-1.4ZM11 15h6v2h-6v-2Z"/></svg>
-        <span>Konsol</span>
-      </button>
-      <div class="spacer"></div>
-      <button class="nav-btn" id="btnFolder" title="Aktif profil klasörünü aç">
-        <svg viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2Z"/></svg>
-        <span>Klasör</span>
-      </button>
-    </nav>
-
     <main class="content">
-      <!-- ============ ANA SAYFA ============ -->
+      <!-- ============ ANA SAYFA (FULL-BLEED SİNEMATİK SAHNE) ============ -->
       <section class="page active" id="page-home">
-        <div class="hero hero-banner glass stagger-1">
-          <div class="hero-text">
-            <div class="hero-pills-row">
-              <div class="status-pill" id="netStatusPill">
-                <span class="online-dot" id="netStatusDot"></span>
-                <span id="netStatusText">Mojang API kontrol ediliyor...</span>
-              </div>
-              <span class="beta-hero-pill" id="betaHeroBadge">🧪 BETA ÖNİZLEME SÜRÜMÜ</span>
-            </div>
-            <p class="eyebrow" id="greeting">Tekrar hoş geldin</p>
-            <h1>Maceraya <span class="gradient-text">hazır mısın?</span></h1>
-            <p class="sub">İzole profilini seç, Modrinth'ten modlarını ekle ve tek tıkla oyuna gir.</p>
-          </div>
-          <div class="avatar-wrap" id="avatarCard" title="Skin Stüdyosunu Aç — Tıkla" role="button" tabindex="0">
-            <img id="avatar" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="avatar" />
-            <div class="avatar-ring"></div>
-            <span class="avatar-tag" id="avatarTag">Steve</span>
-            <span class="account-mode-pill" id="accountModeBadge">ÇEVRİMDIŞI</span>
-          </div>
-        </div>
-
-        <div class="play-card glass stagger-2">
-          <div class="field">
-            <div class="field-label-row">
-              <label for="username">Oyuncu Hesabı</label>
-              <div class="auth-mode-tabs" id="authModeTabs">
-                <button type="button" class="auth-tab active" data-authmode="offline">Çevrimdışı</button>
-                <button type="button" class="auth-tab" data-authmode="microsoft">🟢 Microsoft (Orijinal)</button>
-              </div>
-            </div>
-
-            <!-- Çevrimdışı Kullanıcı Adı Girişi -->
-            <div id="offlineAuthBox">
-              <div class="input-icon">
-                <svg viewBox="0 0 24 24"><path d="M12 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10Zm0 2c-5.3 0-8 2.7-8 5v1h16v-1c0-2.3-2.7-5-8-5Z"/></svg>
-                <input id="username" maxlength="16" placeholder="Steve" spellcheck="false" autocomplete="off" />
-              </div>
-              <small class="hint" id="usernameHint">3-16 karakter, harf, rakam ve _</small>
-            </div>
-
-            <!-- Microsoft (Orijinal) Hesap Seçici -->
-            <div id="microsoftAuthBox" class="hidden">
-              <div class="ms-auth-row">
-                <div class="select-wrap flex-1">
-                  <select id="msAccountSelect"></select>
+        <div class="home-stage">
+          <div class="home-left">
+            <div class="hero-text stagger-1">
+              <div class="hero-pills-row">
+                <div class="status-pill" id="netStatusPill">
+                  <span class="online-dot" id="netStatusDot"></span>
+                  <span id="netStatusText">Mojang API kontrol ediliyor...</span>
                 </div>
-                <button type="button" class="ghost-btn accent-border" id="btnLoginMicrosoft" title="Resmi Microsoft / Xbox Live hesabınla giriş yap">
-                  + Microsoft Girişi
-                </button>
-                <button type="button" class="icon-btn danger" id="btnRemoveMsAccount" title="Seçili hesabı kaldır">🗑</button>
+                <span class="beta-hero-pill" id="betaHeroBadge">🧪 BETA ÖNİZLEME SÜRÜMÜ</span>
               </div>
-              <small class="hint" id="msAccountHint">Resmi Microsoft (Xbox Live) oturumu ile orijinal sunuculara ve skin'ine eriş.</small>
+              <p class="eyebrow" id="greeting">Tekrar hoş geldin</p>
+              <h1>Maceraya <span class="gradient-text">hazır mısın?</span></h1>
+              <p class="sub">İzole profilini seç, Modrinth'ten modlarını ekle ve tek tıkla oyuna gir.</p>
+            </div>
+
+            <div class="play-card launch-dock glass stagger-2">
+              <div class="launch-account-row">
+                <div class="field account-field">
+                  <div class="field-label-row">
+                    <label for="username">Oyuncu Hesabı</label>
+                    <div class="auth-mode-tabs" id="authModeTabs">
+                      <button type="button" class="auth-tab active" data-authmode="offline">Çevrimdışı</button>
+                      <button type="button" class="auth-tab" data-authmode="microsoft">🟢 Microsoft (Orijinal)</button>
+                    </div>
+                  </div>
+
+                  <!-- Çevrimdışı Kullanıcı Adı Girişi -->
+                  <div id="offlineAuthBox">
+                    <div class="input-icon">
+                      <svg viewBox="0 0 24 24"><path d="M12 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10Zm0 2c-5.3 0-8 2.7-8 5v1h16v-1c0-2.3-2.7-5-8-5Z"/></svg>
+                      <input id="username" maxlength="16" placeholder="Steve" spellcheck="false" autocomplete="off" />
+                    </div>
+                    <small class="hint" id="usernameHint">3-16 karakter, harf, rakam ve _</small>
+                  </div>
+
+                  <!-- Microsoft (Orijinal) Hesap Seçici -->
+                  <div id="microsoftAuthBox" class="hidden">
+                    <div class="ms-auth-row">
+                      <div class="select-wrap flex-1">
+                        <select id="msAccountSelect"></select>
+                      </div>
+                      <button type="button" class="ghost-btn accent-border" id="btnLoginMicrosoft" title="Resmi Microsoft / Xbox Live hesabınla giriş yap">
+                        + Microsoft Girişi
+                      </button>
+                      <button type="button" class="icon-btn danger" id="btnRemoveMsAccount" title="Seçili hesabı kaldır">🗑</button>
+                    </div>
+                    <small class="hint" id="msAccountHint">Resmi Microsoft (Xbox Live) oturumu ile orijinal sunuculara ve skin'ine eriş.</small>
+                  </div>
+                </div>
+              </div>
+
+              <div class="launch-action-row">
+                <div class="field instance-field">
+                  <div class="field-label-row">
+                    <label for="homeInstanceSelect">Aktif Profil (Instance)</label>
+                    <button class="link-btn" id="btnManageInstances">Profilleri Yönet →</button>
+                  </div>
+                  <div class="select-wrap">
+                    <select id="homeInstanceSelect"></select>
+                  </div>
+                  <small class="hint" id="javaHint">&nbsp;</small>
+                </div>
+
+                <button id="playBtn" class="play-btn">
+                  <span class="play-shimmer"></span>
+                  <span class="play-label">OYNA</span>
+                  <svg viewBox="0 0 24 24"><path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14Z"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="progress-wrap" id="progressWrap">
+              <div class="progress-info">
+                <span id="progressText">Hazırlanıyor...</span>
+                <span id="progressPct">0%</span>
+              </div>
+              <div class="progress"><div class="progress-bar" id="progressBar"></div></div>
+            </div>
+
+            <div class="quick-stats telemetry-strip stagger-3">
+              <div class="stat glass" data-goto="instances">
+                <div class="stat-icon"><svg viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5Zm0 13-10-5v2l10 5 10-5v-2l-10 5Zm0 4-10-5v2l10 5 10-5v-2l-10 5Z"/></svg></div>
+                <div><span class="stat-label">Yükleyici</span><span class="stat-value" id="statLoader">Vanilla</span></div>
+              </div>
+              <div class="stat glass" data-goto="modrinth">
+                <div class="stat-icon"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm1 14.93V14h-2v2.93A8 8 0 0 1 4.07 11H7V9H4.07A8 8 0 0 1 11 4.07V7h2V4.07A8 8 0 0 1 19.93 11H17v2h2.93A8 8 0 0 1 13 16.93Z"/></svg></div>
+                <div><span class="stat-label">Kurulu İçerik</span><span class="stat-value" id="statMods">0 Mod</span></div>
+              </div>
+              <div class="stat glass" data-goto="settings">
+                <div class="stat-icon"><svg viewBox="0 0 24 24"><path d="M4 6h16v12H4V6Zm2 2v8h12V8H6Zm2 2h2v4H8v-4Zm3 0h2v4h-2v-4Zm3 0h2v4h-2v-4Z"/></svg></div>
+                <div><span class="stat-label">RAM & Java</span><span class="stat-value" id="statRam">4 GB</span></div>
+              </div>
+              <div class="stat glass" data-goto="appearance">
+                <div class="stat-icon"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9c0-.5-.4-1-1-1h-2a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h1a9 9 0 0 0-7-2Z"/></svg></div>
+                <div><span class="stat-label">Tema</span><span class="stat-value" id="statTheme">Aurora</span></div>
+              </div>
             </div>
           </div>
 
-          <div class="field">
-            <div class="field-label-row">
-              <label for="homeInstanceSelect">Aktif Profil (Instance)</label>
-              <button class="link-btn" id="btnManageInstances">Profilleri Yönet →</button>
+          <!-- Sağ Taraf: Canlı 3B Tam Vücut Karakter Sahnesi -->
+          <div class="home-character-stage stagger-2">
+            <div class="character-canvas-wrap">
+              <div class="character-aura"></div>
+              <canvas id="homeHeroSkinCanvas" width="280" height="350" title="Sürükleyerek 360° döndür · Çift tıkla Skin Stüdyosu"></canvas>
+              <div class="character-pedestal"></div>
             </div>
-            <div class="select-wrap">
-              <select id="homeInstanceSelect"></select>
+            <div class="avatar-wrap character-plate glass" id="avatarCard" title="Skin Stüdyosunu Aç — Tıkla" role="button" tabindex="0">
+              <div class="character-plate-meta">
+                <span class="avatar-tag" id="avatarTag">Steve</span>
+                <span class="account-mode-pill" id="accountModeBadge">ÇEVRİMDIŞI</span>
+              </div>
+              <button type="button" class="skin-hint-pill" id="homeSkinHintBtn">👕 Skin Stüdyosu</button>
             </div>
-            <small class="hint" id="javaHint">&nbsp;</small>
-          </div>
-
-          <button id="playBtn" class="play-btn">
-            <span class="play-shimmer"></span>
-            <span class="play-label">OYNA</span>
-            <svg viewBox="0 0 24 24"><path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14Z"/></svg>
-          </button>
-        </div>
-
-        <div class="progress-wrap" id="progressWrap">
-          <div class="progress-info">
-            <span id="progressText">Hazırlanıyor...</span>
-            <span id="progressPct">0%</span>
-          </div>
-          <div class="progress"><div class="progress-bar" id="progressBar"></div></div>
-        </div>
-
-        <div class="quick-stats stagger-3">
-          <div class="stat glass" data-goto="instances">
-            <div class="stat-icon"><svg viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5Zm0 13-10-5v2l10 5 10-5v-2l-10 5Zm0 4-10-5v2l10 5 10-5v-2l-10 5Z"/></svg></div>
-            <div><span class="stat-label">Yükleyici</span><span class="stat-value" id="statLoader">Vanilla</span></div>
-          </div>
-          <div class="stat glass" data-goto="modrinth">
-            <div class="stat-icon"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm1 14.93V14h-2v2.93A8 8 0 0 1 4.07 11H7V9H4.07A8 8 0 0 1 11 4.07V7h2V4.07A8 8 0 0 1 19.93 11H17v2h2.93A8 8 0 0 1 13 16.93Z"/></svg></div>
-            <div><span class="stat-label">Kurulu İçerik</span><span class="stat-value" id="statMods">0 Mod</span></div>
-          </div>
-          <div class="stat glass" data-goto="settings">
-            <div class="stat-icon"><svg viewBox="0 0 24 24"><path d="M4 6h16v12H4V6Zm2 2v8h12V8H6Zm2 2h2v4H8v-4Zm3 0h2v4h-2v-4Zm3 0h2v4h-2v-4Z"/></svg></div>
-            <div><span class="stat-label">RAM & Java</span><span class="stat-value" id="statRam">4 GB</span></div>
-          </div>
-          <div class="stat glass" data-goto="appearance">
-            <div class="stat-icon"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9c0-.5-.4-1-1-1h-2a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h1a9 9 0 0 0-7-2Z"/></svg></div>
-            <div><span class="stat-label">Tema</span><span class="stat-value" id="statTheme">Aurora</span></div>
           </div>
         </div>
 
-        <div class="bento-grid stagger-3" id="homeBentoGrid">
+        <div class="bento-grid home-bottom-shelf stagger-3" id="homeBentoGrid">
           <div class="bento-card glass">
             <div class="bento-head">
               <strong id="bentoWorldsTitle">🌍 Son Dünyalar (Hızlı Giriş)</strong>
@@ -252,14 +278,13 @@
             </div>
             <div class="bento-list" id="bentoServersList"></div>
           </div>
-        </div>
-
-        <div class="bento-card glass home-news-card stagger-3" id="homeNewsCard">
-          <div class="bento-head">
-            <strong id="homeNewsTitle">📰 Minecraft Haberleri & Yama Notları</strong>
-            <button type="button" class="link-btn" data-goto-link="news" id="homeNewsAll">Tümü →</button>
+          <div class="bento-card glass home-news-card" id="homeNewsCard">
+            <div class="bento-head">
+              <strong id="homeNewsTitle">📰 Minecraft Haberleri</strong>
+              <button type="button" class="link-btn" data-goto-link="news" id="homeNewsAll">Tümü →</button>
+            </div>
+            <div class="home-news-row" id="homeNewsRow"></div>
           </div>
-          <div class="home-news-row" id="homeNewsRow"></div>
         </div>
       </section>
 
@@ -717,41 +742,43 @@
                 <h3>Arayüz Düzeni (Layout)</h3>
                 <small class="hint">Ana sayfanın ve menülerin yerleşim tarzını seç</small>
               </div>
-              <span class="badge" id="activeLayoutBadge">Modern</span>
+              <span class="badge" id="activeLayoutBadge">Sinematik Üst Menü</span>
             </div>
             <div class="layout-grid" id="layoutGrid">
               <button class="layout-card active" data-layout="modern">
                 <div class="layout-sketch sketch-modern">
-                  <div class="sk-side"></div>
                   <div class="sk-body">
-                    <div class="sk-hero"></div>
-                    <div class="sk-bar"></div>
+                    <div class="sk-topbar"></div>
+                    <div class="sk-hero-split">
+                      <div class="sk-hero"></div>
+                      <div class="sk-char"></div>
+                    </div>
                   </div>
                 </div>
-                <strong>Modern Kartlar</strong>
-                <span>Sol menü, geniş karşılama alanı ve bilgi kartları</span>
+                <strong>Sinematik Üst Menü</strong>
+                <span>Tam ekran atmosferik sahne, üst oyun menüsü ve canlı 3B karakter</span>
               </button>
 
               <button class="layout-card" data-layout="compact">
                 <div class="layout-sketch sketch-compact">
+                  <div class="sk-side"></div>
                   <div class="sk-body">
                     <div class="sk-center-box"></div>
                     <div class="sk-dock"></div>
                   </div>
                 </div>
-                <strong>Sinematik Alt Bar</strong>
-                <span>Tam ekran odaklı, alt kontrol barlı esports tarzı</span>
+                <strong>Klasik Yan Menü</strong>
+                <span>Sol tarafta dikey cam kenar çubuğu ve geniş çalışma alanı</span>
               </button>
 
               <button class="layout-card" data-layout="minimal">
                 <div class="layout-sketch sketch-minimal">
-                  <div class="sk-side"></div>
                   <div class="sk-body">
                     <div class="sk-focus"></div>
                   </div>
                 </div>
                 <strong>Minimalist Odak</strong>
-                <span>Ortalanmış tek kart, sade ve dikkat dağıtmayan görünüm</span>
+                <span>Alt kartlar gizli, yalnızca oyna paneli ve canlı 3B karakter</span>
               </button>
             </div>
           </div>
@@ -801,7 +828,7 @@
                 <div>
                   <div class="update-ver-line">
                     <h3>Lumora Launcher</h3>
-                    <span class="badge" id="currentVerText">v1.6.1-beta</span>
+                    <span class="badge" id="currentVerText">v2.0.0-beta</span>
                     <span class="verified-pill" id="releaseChannelPill">✓ Resmi Sürüm</span>
                   </div>
                   <p class="sub-sm" id="updateStatusTitle">Güncellemeler resmi GitHub sunucusu üzerinden otomatik denetlenir.</p>

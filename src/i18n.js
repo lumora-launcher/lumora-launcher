@@ -2232,6 +2232,83 @@
     if (EXTRA_TRANSLATIONS[k]) Object.assign(EXTRA_TRANSLATIONS[k], obj);
   }
 
+  const V200_TRANSLATIONS = {
+    tr: {
+      skin_hint_btn: '👕 Skin Stüdyosu',
+      home_news_title: '📰 Minecraft Haberleri',
+      lay_modern_t: 'Sinematik Üst Menü',
+      lay_modern_d: 'Tam ekran atmosferik sahne, üst oyun menüsü ve canlı 3B karakter',
+      lay_compact_t: 'Klasik Yan Menü',
+      lay_compact_d: 'Sol tarafta dikey cam kenar çubuğu ve geniş çalışma alanı',
+      lay_minimal_t: 'Minimalist Odak',
+      lay_minimal_d: 'Alt kartlar gizli, yalnızca oyna paneli ve canlı 3B karakter'
+    },
+    en: {
+      skin_hint_btn: '👕 Skin Studio',
+      home_news_title: '📰 Minecraft News',
+      lay_modern_t: 'Cinematic Top Bar',
+      lay_modern_d: 'Full-bleed scenic stage, sleek top game bar, and live 3D character',
+      lay_compact_t: 'Classic Sidebar',
+      lay_compact_d: 'Vertical frosted glass rail on the left with wide workspace',
+      lay_minimal_t: 'Minimal Focus',
+      lay_minimal_d: 'Bottom cards hidden, clean launch bar and 3D character only'
+    },
+    de: {
+      skin_hint_btn: '👕 Skin-Studio',
+      home_news_title: '📰 Minecraft News',
+      lay_modern_t: 'Kino-Menüleiste',
+      lay_modern_d: 'Vollbild-Szene, schlanke obere Leiste und 3D-Charakter',
+      lay_compact_t: 'Klassische Seitenleiste',
+      lay_compact_d: 'Vertikale Glas-Leiste links mit viel Arbeitsfläche',
+      lay_minimal_t: 'Minimaler Fokus',
+      lay_minimal_d: 'Untere Karten ausgeblendet, Fokus auf Start und 3D-Skin'
+    },
+    es: {
+      skin_hint_btn: '👕 Estudio de Skin',
+      home_news_title: '📰 Noticias Minecraft',
+      lay_modern_t: 'Barra Superior Cinemática',
+      lay_modern_d: 'Escena a pantalla completa, barra superior y personaje 3D en vivo',
+      lay_compact_t: 'Menú Lateral Clásico',
+      lay_compact_d: 'Barra vertical de cristal a la izquierda y espacio amplio',
+      lay_minimal_t: 'Enfoque Minimalista',
+      lay_minimal_d: 'Tarjetas inferiores ocultas, solo panel de juego y personaje 3D'
+    },
+    ru: {
+      skin_hint_btn: '👕 Студия скинов',
+      home_news_title: '📰 Новости Minecraft',
+      lay_modern_t: 'Верхняя панель',
+      lay_modern_d: 'Полноэкранная сцена, верхнее меню и живой 3D персонаж',
+      lay_compact_t: 'Боковое меню',
+      lay_compact_d: 'Вертикальная стеклянная панель слева',
+      lay_minimal_t: 'Минимализм',
+      lay_minimal_d: 'Нижние карточки скрыты, только запуск и 3D персонаж'
+    },
+    fr: {
+      skin_hint_btn: '👕 Studio de Skin',
+      home_news_title: '📰 Actus Minecraft',
+      lay_modern_t: 'Barre Supérieure Cinéma',
+      lay_modern_d: 'Scène plein écran, barre supérieure épurée et personnage 3D',
+      lay_compact_t: 'Barre Latérale Classique',
+      lay_compact_d: 'Menu vertical en verre à gauche et large espace',
+      lay_minimal_t: 'Focus Minimaliste',
+      lay_minimal_d: 'Cartes du bas masquées, panneau de lancement et 3D uniquement'
+    },
+    pt: {
+      skin_hint_btn: '👕 Estúdio de Skin',
+      home_news_title: '📰 Notícias Minecraft',
+      lay_modern_t: 'Barra Superior Cinemática',
+      lay_modern_d: 'Cena em tela cheia, menu superior e personagem 3D ao vivo',
+      lay_compact_t: 'Menu Lateral Clássico',
+      lay_compact_d: 'Barra vertical em vidro à esquerda e espaço amplo',
+      lay_minimal_t: 'Foco Minimalista',
+      lay_minimal_d: 'Cartões inferiores ocultos, apenas painel de jogo e 3D'
+    }
+  };
+
+  for (const [k, obj] of Object.entries(V200_TRANSLATIONS)) {
+    if (EXTRA_TRANSLATIONS[k]) Object.assign(EXTRA_TRANSLATIONS[k], obj);
+  }
+
   for (const [k, obj] of Object.entries(EXTRA_TRANSLATIONS)) {
     if (TRANSLATIONS[k]) Object.assign(TRANSLATIONS[k], obj);
   }
@@ -2390,6 +2467,13 @@
     setText('#btnRefreshNews', d.news_refresh);
     setText('#homeNewsTitle', d.home_news_title);
     setText('#homeNewsAll', d.bento_all);
+    setText('#homeSkinHintBtn', d.skin_hint_btn);
+    setText('#layoutGrid [data-layout="modern"] strong', d.lay_modern_t);
+    setText('#layoutGrid [data-layout="modern"] span', d.lay_modern_d);
+    setText('#layoutGrid [data-layout="compact"] strong', d.lay_compact_t);
+    setText('#layoutGrid [data-layout="compact"] span', d.lay_compact_d);
+    setText('#layoutGrid [data-layout="minimal"] strong', d.lay_minimal_t);
+    setText('#layoutGrid [data-layout="minimal"] span', d.lay_minimal_d);
     setText('#tabBtnSetGeneral', d.set_tab_general);
     setText('#tabBtnSetAppearance', d.set_tab_appearance);
     setText('#clientUiCardTitle', d.set_client_ui_title);

@@ -31,8 +31,8 @@ const THEME_LABELS = {
 };
 
 const LAYOUT_LABELS = {
-  modern: 'Modern Kartlar',
-  compact: 'Sinematik Alt Bar',
+  modern: 'Sinematik Üst Menü',
+  compact: 'Klasik Yan Menü',
   minimal: 'Minimalist Odak'
 };
 
@@ -147,12 +147,18 @@ function navigateTo(page) {
   } else if (page === 'settings') {
     setSettingsSubTab('general');
   }
+  document.body.dataset.activePage = targetPage;
   document.querySelectorAll('.nav-btn[data-page]').forEach((b) => {
     b.classList.toggle('active', b.dataset.page === targetPage);
   });
   document.querySelectorAll('.page').forEach((p) => {
     p.classList.toggle('active', p.id === `page-${targetPage}`);
   });
+  if (targetPage === 'home') {
+    startHomeHeroSkinLoop();
+  } else {
+    stopHomeHeroSkinLoop();
+  }
   if (targetPage === 'instances') {
     refreshInstances();
   } else if (targetPage === 'modrinth') {
@@ -241,6 +247,12 @@ function applyLayout(layout) {
 
 function applyAnimations(enabled) {
   document.documentElement.setAttribute('data-animations', enabled ? 'on' : 'off');
+  if (enabled && (document.body.dataset.activePage || 'home') === 'home') {
+    startHomeHeroSkinLoop();
+  } else {
+    stopHomeHeroSkinLoop();
+    drawHomeHeroSkinFrame(performance.now());
+  }
 }
 
 document.querySelectorAll('#themeGrid .theme-card').forEach((card) => {
@@ -483,21 +495,25 @@ function buildCharacterBoxes(model, isLegacy) {
   return boxes;
 }
 
-function renderSkinBodyToCanvas(canvas, skinCanvas, { model = 'classic', viewAngle = 'front', walkPose = true } = {}) {
+function renderSkinBodyToCanvas(
+  canvas,
+  skinCanvas,
+  { model = 'classic', viewAngle = 'front', walkPose = true, yaw = null, pitch = -0.22, swingAngle = null } = {}
+) {
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-  const yaw = viewAngle === 'back' ? Math.PI + 0.48 : 0.48;
-  const pitch = -0.22;
-  const cosY = Math.cos(yaw);
-  const sinY = Math.sin(yaw);
-  const cosP = Math.cos(pitch);
-  const sinP = Math.sin(pitch);
+  const finalYaw = yaw !== null && yaw !== undefined ? yaw : viewAngle === 'back' ? Math.PI + 0.48 : 0.48;
+  const finalPitch = pitch !== null && pitch !== undefined ? pitch : -0.22;
+  const cosY = Math.cos(finalYaw);
+  const sinY = Math.sin(finalYaw);
+  const cosP = Math.cos(finalPitch);
+  const sinP = Math.sin(finalPitch);
   const scale = Math.min(canvas.width / 28, canvas.height / 38);
   const cx = canvas.width / 2;
   const cy = canvas.height / 2 + scale * 0.5;
   const s = skinCanvas.width / 64;
-  const swingAngle = walkPose ? 0.46 : 0;
+  const finalSwing = swingAngle !== null && swingAngle !== undefined ? swingAngle : walkPose ? 0.46 : 0;
 
   const transformPoint = (pt, pivot, limbRx) => {
     let [lx, ly, lz] = pt;
@@ -537,7 +553,7 @@ function renderSkinBodyToCanvas(canvas, skinCanvas, { model = 'classic', viewAng
   const boxes = buildCharacterBoxes(model, false);
 
   for (const box of boxes) {
-    const rx = box.rx * swingAngle;
+    const rx = box.rx * finalSwing;
     for (const q of quadDefs(box.min, box.max)) {
       const proj = q.pts.map((p) => transformPoint(p, box.pivot, rx));
       const p0 = proj[0];
@@ -616,6 +632,110 @@ async function resolveCanvasForSkinLookup(username, preferredFallbackModel = 'cl
   };
 }
 
+const homeHeroSkinState = {
+  skinCanvas: null,
+  model: 'classic',
+  yaw: -0.44,
+  pitch: -0.14,
+  isDragging: false,
+  dragStartX: 0,
+  dragStartYaw: -0.44,
+  rafId: null,
+  lastTick: 0,
+  t0: performance.now()
+};
+
+function drawHomeHeroSkinFrame(nowMs = performance.now()) {
+  const canvas = $('homeHeroSkinCanvas');
+  if (!canvas) return;
+  const skinCanvas = homeHeroSkinState.skinCanvas || createFallbackSkinCanvas(homeHeroSkinState.model || 'classic');
+  const animOn = document.documentElement.getAttribute('data-animations') !== 'off';
+  const elapsed = (nowMs - homeHeroSkinState.t0) / 1000;
+  const liveYaw =
+    animOn && !homeHeroSkinState.isDragging
+      ? homeHeroSkinState.yaw + Math.sin(elapsed * 0.9) * 0.14
+      : homeHeroSkinState.yaw;
+  const liveSwing = animOn && !homeHeroSkinState.isDragging ? Math.sin(elapsed * 1.65) * 0.18 : 0.22;
+
+  renderSkinBodyToCanvas(canvas, skinCanvas, {
+    model: homeHeroSkinState.model || 'classic',
+    yaw: liveYaw,
+    pitch: homeHeroSkinState.pitch,
+    swingAngle: liveSwing
+  });
+}
+
+function stopHomeHeroSkinLoop() {
+  if (homeHeroSkinState.rafId) {
+    cancelAnimationFrame(homeHeroSkinState.rafId);
+    homeHeroSkinState.rafId = null;
+  }
+}
+
+function startHomeHeroSkinLoop() {
+  if (homeHeroSkinState.rafId) return;
+  if (document.documentElement.getAttribute('data-animations') === 'off') {
+    drawHomeHeroSkinFrame(performance.now());
+    return;
+  }
+  const tick = (now) => {
+    if ((document.body.dataset.activePage || 'home') !== 'home') {
+      homeHeroSkinState.rafId = null;
+      return;
+    }
+    if (document.documentElement.getAttribute('data-animations') === 'off') {
+      homeHeroSkinState.rafId = null;
+      drawHomeHeroSkinFrame(now);
+      return;
+    }
+    if (now - homeHeroSkinState.lastTick >= 33) {
+      homeHeroSkinState.lastTick = now;
+      drawHomeHeroSkinFrame(now);
+    }
+    homeHeroSkinState.rafId = requestAnimationFrame(tick);
+  };
+  homeHeroSkinState.rafId = requestAnimationFrame(tick);
+}
+
+function setHomeHeroSkin(skinCanvas, model = 'classic') {
+  homeHeroSkinState.skinCanvas = skinCanvas;
+  homeHeroSkinState.model = model || 'classic';
+  drawHomeHeroSkinFrame(performance.now());
+  if ((document.body.dataset.activePage || 'home') === 'home') {
+    startHomeHeroSkinLoop();
+  }
+}
+
+(function bindHomeHeroCanvasEvents() {
+  const heroCanvas = $('homeHeroSkinCanvas');
+  if (!heroCanvas) return;
+  heroCanvas.addEventListener('pointerdown', (e) => {
+    homeHeroSkinState.isDragging = true;
+    homeHeroSkinState.dragStartX = e.clientX;
+    homeHeroSkinState.dragStartYaw = homeHeroSkinState.yaw;
+    heroCanvas.classList.add('dragging');
+    try {
+      heroCanvas.setPointerCapture(e.pointerId);
+    } catch {}
+  });
+  heroCanvas.addEventListener('pointermove', (e) => {
+    if (!homeHeroSkinState.isDragging) return;
+    homeHeroSkinState.yaw = homeHeroSkinState.dragStartYaw + (e.clientX - homeHeroSkinState.dragStartX) * 0.012;
+    drawHomeHeroSkinFrame(performance.now());
+  });
+  const endDrag = (e) => {
+    if (!homeHeroSkinState.isDragging) return;
+    homeHeroSkinState.isDragging = false;
+    heroCanvas.classList.remove('dragging');
+    try {
+      heroCanvas.releasePointerCapture(e.pointerId);
+    } catch {}
+  };
+  heroCanvas.addEventListener('pointerup', endDrag);
+  heroCanvas.addEventListener('pointercancel', endDrag);
+  heroCanvas.addEventListener('dblclick', () => openSkinStudio());
+})();
+
 function updateAccountBadgeAndAvatar(name, isMs) {
   const lang = settings.language || 'tr';
   const i18n = window.LumoraI18n;
@@ -650,13 +770,18 @@ function updateAccountBadgeAndAvatar(name, isMs) {
     try {
       if (useCustomLocal) {
         const img = await loadImageElement(settings.customSkinDataUrl);
-        $('avatar').src = renderSkinHeadToDataUrl(normalizeSkinToCanvas(img));
+        const norm = normalizeSkinToCanvas(img);
+        $('avatar').src = renderSkinHeadToDataUrl(norm);
+        setHomeHeroSkin(norm, settings.offlineSkinModel || 'classic');
         return;
       }
       const resolved = await resolveCanvasForSkinLookup(targetName, settings.offlineSkinModel || 'classic');
       $('avatar').src = renderSkinHeadToDataUrl(resolved.skinCanvas);
+      setHomeHeroSkin(resolved.skinCanvas, resolved.model);
     } catch {
-      $('avatar').src = renderSkinHeadToDataUrl(createFallbackSkinCanvas(settings.offlineSkinModel || 'classic'));
+      const fb = createFallbackSkinCanvas(settings.offlineSkinModel || 'classic');
+      $('avatar').src = renderSkinHeadToDataUrl(fb);
+      setHomeHeroSkin(fb, settings.offlineSkinModel || 'classic');
     }
   }, 250);
 }
@@ -2418,6 +2543,13 @@ $('avatarCard').addEventListener('keydown', (e) => {
     openSkinStudio();
   }
 });
+if ($('topbarAvatarBtn')) $('topbarAvatarBtn').onclick = openSkinStudio;
+if ($('homeSkinHintBtn')) {
+  $('homeSkinHintBtn').onclick = (e) => {
+    e.stopPropagation();
+    openSkinStudio();
+  };
+}
 
 $('btnSkinStudioClose').onclick = () => $('skinStudioModal').classList.add('hidden');
 $('skinStudioModal').addEventListener('click', (e) => {
@@ -3161,6 +3293,10 @@ $('titlebarLangSelect').addEventListener('change', (e) => {
 
   const isBeta = !!sys.isBeta;
   document.documentElement.setAttribute('data-channel', isBeta ? 'beta' : 'stable');
+  document.body.dataset.activePage = 'home';
+
+  const initModel = settings.offlineSkinModel || 'classic';
+  setHomeHeroSkin(createFallbackSkinCanvas(initModel), initModel);
 
   $('appVersionBadge').textContent = `v${sys.appVersion}`;
   $('currentVerText').textContent = `v${sys.appVersion}`;
