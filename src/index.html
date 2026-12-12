@@ -49,7 +49,7 @@
       </div>
       <span class="brand-name">Lumora</span>
       <span class="beta-pill" id="betaChannelBadge" title="Beta Önizleme Kanalı — Normal sürümden bağımsız kurulur">🧪 BETA</span>
-      <span class="version-pill" id="appVersionBadge" title="Güncellemeleri kontrol et">v1.4.0</span>
+      <span class="version-pill" id="appVersionBadge" title="Güncellemeleri kontrol et">v1.5.0</span>
     </div>
 
     <div class="titlebar-quick">
@@ -137,7 +137,7 @@
     <main class="content">
       <!-- ============ ANA SAYFA ============ -->
       <section class="page active" id="page-home">
-        <div class="hero stagger-1">
+        <div class="hero hero-banner glass stagger-1">
           <div class="hero-text">
             <div class="hero-pills-row">
               <div class="status-pill" id="netStatusPill">
@@ -145,6 +145,10 @@
                 <span id="netStatusText">Mojang API kontrol ediliyor...</span>
               </div>
               <span class="beta-hero-pill" id="betaHeroBadge">🧪 BETA ÖNİZLEME SÜRÜMÜ</span>
+              <button type="button" class="menu-pack-pill" id="btnHomeMenuPack" title="Aktif profil için Minecraft ana menüsüne özel Lumora Aurora Panorama ve modern buton teması uygular (Vanilla dahil her sürümde çalışır)">
+                <span class="mp-dot"></span>
+                <span id="homeMenuPackLabel">✨ Oyun İçi Lumora Menü: Kapalı</span>
+              </button>
             </div>
             <p class="eyebrow" id="greeting">Tekrar hoş geldin</p>
             <h1>Maceraya <span class="gradient-text">hazır mısın?</span></h1>
@@ -234,6 +238,23 @@
           <div class="stat glass" data-goto="appearance">
             <div class="stat-icon"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9c0-.5-.4-1-1-1h-2a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h1a9 9 0 0 0-7-2Z"/></svg></div>
             <div><span class="stat-label">Tema</span><span class="stat-value" id="statTheme">Aurora</span></div>
+          </div>
+        </div>
+
+        <div class="bento-grid stagger-3" id="homeBentoGrid">
+          <div class="bento-card glass">
+            <div class="bento-head">
+              <strong id="bentoWorldsTitle">🌍 Son Dünyalar (Hızlı Giriş)</strong>
+              <button type="button" class="link-btn" data-goto-link="instances" id="bentoWorldsAll">Tümü →</button>
+            </div>
+            <div class="bento-list" id="bentoWorldsList"></div>
+          </div>
+          <div class="bento-card glass">
+            <div class="bento-head">
+              <strong id="bentoServersTitle">🌐 Hızlı Sunucular</strong>
+              <button type="button" class="link-btn" data-goto-link="servers" id="bentoServersAll">Tümü →</button>
+            </div>
+            <div class="bento-list" id="bentoServersList"></div>
           </div>
         </div>
       </section>
@@ -745,7 +766,7 @@
                 <div>
                   <div class="update-ver-line">
                     <h3>Lumora Launcher</h3>
-                    <span class="badge" id="currentVerText">v1.4.0</span>
+                    <span class="badge" id="currentVerText">v1.5.0</span>
                     <span class="verified-pill" id="releaseChannelPill">✓ Resmi Sürüm</span>
                   </div>
                   <p class="sub-sm" id="updateStatusTitle">Güncellemeler resmi GitHub sunucusu üzerinden otomatik denetlenir.</p>

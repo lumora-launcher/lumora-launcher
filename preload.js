@@ -108,6 +108,8 @@ contextBridge.exposeInMainWorld('api', {
   clearCache: () => ipcRenderer.invoke('cache:clear'),
   runModDoctor: (instanceId) => ipcRenderer.invoke('mods:doctor', { instanceId }),
   copyScreenshot: (instanceId, fileName) => ipcRenderer.invoke('screenshots:copy', { instanceId, fileName }),
+  getMenuPackStatus: (instanceId) => ipcRenderer.invoke('menuPack:status', { instanceId }),
+  toggleMenuPack: (instanceId, enabled) => ipcRenderer.invoke('menuPack:toggle', { instanceId, enabled }),
 
   // Güncelleme
   checkForUpdates: () => ipcRenderer.invoke('update:check'),

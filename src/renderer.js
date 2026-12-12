@@ -796,6 +796,8 @@ async function refreshInstances() {
   renderInstanceCards();
   await renderActiveInstanceDetails();
   await onActiveInstanceChanged();
+  syncHomeMenuPackUI();
+  refreshHomeBento();
 }
 
 function renderInstanceSelectors() {
@@ -840,6 +842,8 @@ async function selectActiveInstance(id) {
   renderInstanceCards();
   await renderActiveInstanceDetails();
   await onActiveInstanceChanged();
+  syncHomeMenuPackUI();
+  refreshHomeBento();
 }
 
 function renderInstanceCards() {
@@ -1712,10 +1716,12 @@ async function runModrinthSearch(append = false) {
     }
 
     currentModrinthOffset += hits.length;
-    countBadge.textContent = i18nFmt('mr_showing', {
-      shown: currentModrinthOffset,
-      total: fmtNum(currentModrinthTotal)
-    });
+    const relaxNote = data.relaxed ? i18nT('mr_relaxed_tag') : '';
+    countBadge.textContent =
+      i18nFmt('mr_showing', {
+        shown: currentModrinthOffset,
+        total: fmtNum(currentModrinthTotal)
+      }) + relaxNote;
 
     if (currentModrinthOffset < currentModrinthTotal) {
       loadMoreBtn.classList.remove('hidden');
@@ -2634,6 +2640,96 @@ $('btnAddServer').onclick = async () => {
   refreshServers();
 };
 
+// ---------------- Bento Hızlı Erişim & Lumora Oyun İçi Menü Teması (v1.5.0) ----------------
+let homeMenuPackEnabled = false;
+
+async function syncHomeMenuPackUI() {
+  const btn = $('btnHomeMenuPack');
+  const lbl = $('homeMenuPackLabel');
+  if (!btn || !lbl) return;
+  try {
+    const res = await window.api.getMenuPackStatus(activeInstanceId);
+    homeMenuPackEnabled = Boolean(res && res.enabled);
+  } catch {
+    homeMenuPackEnabled = false;
+  }
+  btn.classList.toggle('active', homeMenuPackEnabled);
+  lbl.textContent = i18nT(homeMenuPackEnabled ? 'mp_on' : 'mp_off');
+}
+
+if ($('btnHomeMenuPack')) {
+  $('btnHomeMenuPack').onclick = async () => {
+    const btn = $('btnHomeMenuPack');
+    btn.disabled = true;
+    const nextState = !homeMenuPackEnabled;
+    const res = await window.api.toggleMenuPack(activeInstanceId, nextState);
+    btn.disabled = false;
+    if (!res || !res.ok) return toast((res && res.error) || 'Menu pack error', true);
+    homeMenuPackEnabled = !!res.enabled;
+    btn.classList.toggle('active', homeMenuPackEnabled);
+    $('homeMenuPackLabel').textContent = i18nT(homeMenuPackEnabled ? 'mp_on' : 'mp_off');
+    toast(i18nT(homeMenuPackEnabled ? 'mp_toast_on' : 'mp_toast_off'));
+  };
+}
+
+document.querySelectorAll('[data-goto-link]').forEach((btn) => {
+  btn.onclick = () => navigateTo(btn.dataset.gotoLink);
+});
+
+async function refreshHomeBento() {
+  const wList = $('bentoWorldsList');
+  const sList = $('bentoServersList');
+  if (!wList || !sList) return;
+
+  try {
+    const { worlds } = await window.api.listWorlds({ instanceId: activeInstanceId });
+    wList.innerHTML = '';
+    if (!worlds || !worlds.length) {
+      wList.innerHTML = `<div class="bento-empty">${i18nT('bento_no_worlds')}</div>`;
+    } else {
+      for (const w of worlds.slice(0, 2)) {
+        const mb = (w.sizeBytes / 1024 / 1024).toFixed(1);
+        const row = document.createElement('div');
+        row.className = 'bento-row';
+        row.innerHTML = `
+          <div class="bento-row-info">
+            <strong></strong>
+            <small>${mb} MB · ${new Date(w.lastModified).toLocaleDateString()}</small>
+          </div>
+          <button type="button" class="ghost-btn accent-border" data-bw>▶</button>
+        `;
+        row.querySelector('strong').textContent = w.folderName;
+        row.querySelector('[data-bw]').onclick = () => launchWithQuickPlay({ world: w.folderName });
+        wList.appendChild(row);
+      }
+    }
+  } catch {}
+
+  try {
+    const servers = await window.api.listServers();
+    sList.innerHTML = '';
+    if (!servers || !servers.length) {
+      sList.innerHTML = `<div class="bento-empty">${i18nT('bento_no_servers')}</div>`;
+    } else {
+      for (const srv of servers.slice(0, 2)) {
+        const row = document.createElement('div');
+        row.className = 'bento-row';
+        row.innerHTML = `
+          <div class="bento-row-info">
+            <strong></strong>
+            <small></small>
+          </div>
+          <button type="button" class="ghost-btn accent-border" data-bs>${i18nT('btn_join')}</button>
+        `;
+        row.querySelector('strong').textContent = srv.name;
+        row.querySelector('small').textContent = srv.address;
+        row.querySelector('[data-bs]').onclick = () => launchWithQuickPlay({ server: srv.address });
+        sList.appendChild(row);
+      }
+    }
+  } catch {}
+}
+
 // ---------------- Mod & Bağımlılık Doktoru ----------------
 let modDoctorPreLaunchCb = null;
 
@@ -2953,6 +3049,8 @@ function applyActiveLanguage(lang) {
     renderInstanceCards();
     renderActiveInstanceDetails();
     updateModrinthFilterBadge();
+    syncHomeMenuPackUI();
+    refreshHomeBento();
   }
   if (lastModrinthHits && lastModrinthHits.length) {
     const box = $('modrinthResults');

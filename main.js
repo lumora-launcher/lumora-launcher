@@ -16,6 +16,7 @@ const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
 const net = require('net');
+const zlib = require('zlib');
 const { execFile, spawn } = require('child_process');
 const AdmZip = require('adm-zip');
 const { Client, Authenticator } = require('minecraft-launcher-core');
@@ -727,18 +728,70 @@ ipcMain.handle('instance:content:delete', (_e, { instanceId, type, fileName }) =
   return { ok: true };
 });
 
-// ---------------- Modrinth API Entegrasyonu ----------------
-ipcMain.handle('modrinth:search', async (_e, { query, projectType, mcVersion, loader, category = '', offset = 0, limit = 48, sort = 'downloads' }) => {
-  const facets = [];
-  facets.push([`project_type:${projectType || 'mod'}`]);
-  if (mcVersion) facets.push([`versions:${mcVersion}`]);
-  if ((projectType || 'mod') === 'mod' && loader && loader !== 'vanilla' && loader !== 'optifine') {
-    facets.push([`categories:${loader}`]);
-  }
-  if (category) {
-    facets.push([`categories:${category}`]);
-  }
+// ---------------- Modrinth API Entegrasyonu (Akıllı Arama & Eksiksiz API/Bağımlılık Çözücü) ----------------
+const KNOWN_API_MODRINTH_SLUGS = {
+  'fabric': 'fabric-api',
+  'fabric-api': 'fabric-api',
+  'fabric-language-kotlin': 'fabric-language-kotlin',
+  'kotlinforforge': 'kotlin-for-forge',
+  'cloth-config': 'cloth-config',
+  'cloth-config2': 'cloth-config',
+  'architectury': 'architectury-api',
+  'yet_another_config_lib_v3': 'yacl',
+  'yet-another-config-lib': 'yacl',
+  'yacl': 'yacl',
+  'geckolib': 'geckolib',
+  'geckolib3': 'geckolib',
+  'owo': 'owo-lib',
+  'owo-lib': 'owo-lib',
+  'curios': 'curios',
+  'trinkets': 'trinkets',
+  'puzzleslib': 'puzzles-lib',
+  'collective': 'collective',
+  'balm': 'balm',
+  'fzzy_config': 'fzzy-config',
+  'resourcefullib': 'resourceful-lib',
+  'moonlight': 'moonlight',
+  'forgeconfigapiport': 'forge-config-api-port',
+  'iceberg': 'iceberg',
+  'prism': 'prism-lib',
+  'bookshelf': 'bookshelf-lib',
+  'placebo': 'placebo',
+  'patchouli': 'patchouli',
+  'modmenu': 'modmenu',
+  'placeholder-api': 'placeholder-api',
+  'midnightlib': 'midnightlib',
+  'terrablender': 'terrablender',
+  'azurelib': 'azurelib',
+  'citadel': 'citadel',
+  'framework': 'framework',
+  'cupboard': 'cupboard',
+  'coroutil': 'coroutil',
+  'creativecore': 'creativecore',
+  'playeranimator': 'playeranimator',
+  'caelus': 'caelus'
+};
 
+function getMinorVersionFamily(mcVersion) {
+  const m = String(mcVersion || '').match(/^(1\.\d+)(?:\.(\d+))?/);
+  if (!m) return mcVersion ? [mcVersion] : [];
+  const base = m[1];
+  const patch = m[2] ? parseInt(m[2], 10) : 0;
+  const list = [mcVersion];
+  for (let p = patch; p >= 0; p--) {
+    const v = p === 0 ? base : `${base}.${p}`;
+    if (!list.includes(v)) list.push(v);
+  }
+  return list;
+}
+
+function getLoaderFacetList(loader) {
+  if (!loader || loader === 'vanilla' || loader === 'optifine') return null;
+  if (loader === 'quilt') return ['categories:quilt', 'categories:fabric'];
+  return [`categories:${loader}`];
+}
+
+async function fetchModrinthSearchRaw({ query, facets, offset, limit, sort }) {
   const params = new URLSearchParams({
     query: query || '',
     limit: String(Math.min(100, Number(limit) || 48)),
@@ -746,38 +799,199 @@ ipcMain.handle('modrinth:search', async (_e, { query, projectType, mcVersion, lo
     index: sort || 'downloads',
     facets: JSON.stringify(facets)
   });
-
   const res = await fetch(`${MODRINTH_API}/search?${params.toString()}`, {
     headers: { 'User-Agent': USER_AGENT }
   });
   if (!res.ok) throw new Error(`Modrinth hatası (HTTP ${res.status})`);
   return res.json();
+}
+
+ipcMain.handle('modrinth:search', async (_e, { query, projectType, mcVersion, loader, category = '', offset = 0, limit = 48, sort = 'downloads' }) => {
+  const pType = projectType || 'mod';
+  let cleanQuery = String(query || '').trim();
+  let directHit = null;
+
+  // Modrinth URL veya doğrudan slug yapıştırıldıysa direkt projeyi getir
+  const urlMatch = cleanQuery.match(/modrinth\.com\/(?:mod|modpack|shader|resourcepack|plugin|datapack)\/([a-zA-Z0-9_-]+)/i);
+  if (urlMatch) {
+    cleanQuery = urlMatch[1];
+  }
+  if (cleanQuery && !offset && /^[a-z0-9][a-z0-9_-]{1,60}$/i.test(cleanQuery)) {
+    try {
+      const pRes = await fetch(`${MODRINTH_API}/project/${encodeURIComponent(cleanQuery.toLowerCase())}`, {
+        headers: { 'User-Agent': USER_AGENT }
+      });
+      if (pRes.ok) {
+        const p = await pRes.json();
+        if (p && p.id && (!pType || p.project_type === pType)) {
+          directHit = {
+            project_id: p.id,
+            slug: p.slug,
+            title: p.title,
+            description: p.description || '',
+            categories: p.categories || [],
+            downloads: p.downloads || 0,
+            icon_url: p.icon_url || '',
+            author: p.slug || 'Modrinth'
+          };
+        }
+      }
+    } catch {}
+  }
+
+  // Kullanıcı arama metni girdiyse ve sıralama varsayılan 'downloads' ise 'relevance' (en alakalı) önceliklendir
+  const effectiveSort = cleanQuery && sort === 'downloads' ? 'relevance' : (sort || 'downloads');
+  const loaderFacet = pType === 'mod' ? getLoaderFacetList(loader) : null;
+
+  // 1) Katı arama: tam sürüm + yükleyici + kategori
+  const strictFacets = [[`project_type:${pType}`]];
+  if (mcVersion) strictFacets.push([`versions:${mcVersion}`]);
+  if (loaderFacet) strictFacets.push(loaderFacet);
+  if (category) strictFacets.push([`categories:${category}`]);
+
+  let result = await fetchModrinthSearchRaw({
+    query: cleanQuery,
+    facets: strictFacets,
+    offset,
+    limit,
+    sort: effectiveSort
+  });
+
+  // 2) 0 sonuçsa: aynı ana sürüm ailesi (örn. 1.21.4 -> 1.21.x) ile esnet
+  if ((!result.hits || result.hits.length === 0) && !offset && mcVersion) {
+    const family = getMinorVersionFamily(mcVersion);
+    const familyFacets = [[`project_type:${pType}`], family.map((v) => `versions:${v}`)];
+    if (loaderFacet) familyFacets.push(loaderFacet);
+    const r2 = await fetchModrinthSearchRaw({
+      query: cleanQuery,
+      facets: familyFacets,
+      offset: 0,
+      limit,
+      sort: effectiveSort
+    });
+    if (r2.hits && r2.hits.length > 0) {
+      result = { ...r2, relaxed: true };
+    }
+  }
+
+  // 3) Hâlâ 0 sonuç ve arama metni varsa: sürüm filtresi olmadan yükleyici bazlı genel arama
+  if ((!result.hits || result.hits.length === 0) && !offset && cleanQuery) {
+    const broadFacets = [[`project_type:${pType}`]];
+    if (loaderFacet) broadFacets.push(loaderFacet);
+    const r3 = await fetchModrinthSearchRaw({
+      query: cleanQuery,
+      facets: broadFacets,
+      offset: 0,
+      limit,
+      sort: 'relevance'
+    });
+    if (r3.hits && r3.hits.length > 0) {
+      result = { ...r3, relaxed: true };
+    }
+  }
+
+  // Direct slug/URL eşleşmesi varsa listenin en başına ekle
+  if (directHit) {
+    const hits = Array.isArray(result.hits) ? result.hits : [];
+    if (!hits.some((h) => h.project_id === directHit.project_id)) {
+      result = {
+        ...result,
+        hits: [directHit, ...hits],
+        total_hits: Math.max((result.total_hits || 0) + 1, hits.length + 1)
+      };
+    }
+  }
+
+  return result;
 });
 
 async function resolveModrinthVersion(projectIdOrSlug, mcVersion, loader, projectType) {
+  const loaderList =
+    projectType === 'mod' && loader && loader !== 'vanilla' && loader !== 'optifine'
+      ? loader === 'quilt'
+        ? ['quilt', 'fabric']
+        : [loader]
+      : null;
+
+  // 1) Tam sürüm + yükleyici eşleşmesi
   const params = new URLSearchParams();
   if (mcVersion) params.set('game_versions', JSON.stringify([mcVersion]));
-  if (projectType === 'mod' && loader && loader !== 'vanilla') {
-    params.set('loaders', JSON.stringify([loader]));
-  }
+  if (loaderList) params.set('loaders', JSON.stringify(loaderList));
+
   const url = `${MODRINTH_API}/project/${encodeURIComponent(projectIdOrSlug)}/version?${params.toString()}`;
   const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT } });
   if (!res.ok) throw new Error(`Sürüm bilgisi alınamadı (${projectIdOrSlug})`);
   const versions = await res.json();
-  if (!Array.isArray(versions) || versions.length === 0) {
-    // Shader veya kaynak paketlerinde sürüm filtresi bazen katı olabilir, filtresiz dene
-    if (projectType !== 'mod') {
-      const resAll = await fetch(`${MODRINTH_API}/project/${encodeURIComponent(projectIdOrSlug)}/version`, {
-        headers: { 'User-Agent': USER_AGENT }
-      });
-      if (resAll.ok) {
-        const allVers = await resAll.json();
-        if (allVers.length > 0) return allVers[0];
+  if (Array.isArray(versions) && versions.length > 0) {
+    return versions[0];
+  }
+
+  // 2) Esnek sürüm eşleşmesi: aynı 1.X minor serisindeki en yakın sürümü dene
+  const allParams = new URLSearchParams();
+  if (loaderList) allParams.set('loaders', JSON.stringify(loaderList));
+  const resAll = await fetch(
+    `${MODRINTH_API}/project/${encodeURIComponent(projectIdOrSlug)}/version?${allParams.toString()}`,
+    { headers: { 'User-Agent': USER_AGENT } }
+  );
+  if (resAll.ok) {
+    const allVers = await resAll.json();
+    if (Array.isArray(allVers) && allVers.length > 0) {
+      if (projectType !== 'mod') return allVers[0];
+      const family = getMinorVersionFamily(mcVersion);
+      for (const famVer of family) {
+        const match = allVers.find((v) => Array.isArray(v.game_versions) && v.game_versions.includes(famVer));
+        if (match) return match;
       }
     }
-    return null;
   }
-  return versions[0];
+  return null;
+}
+
+function extractRequiredApiSlugsFromJar(jarPath) {
+  const slugs = new Set();
+  try {
+    const zip = new AdmZip(jarPath);
+    const fabEntry = zip.getEntry('fabric.mod.json') || zip.getEntry('quilt.mod.json');
+    if (fabEntry) {
+      const json = JSON.parse(zip.readAsText(fabEntry).replace(/^\uFEFF/, ''));
+      const root = json.quilt_loader || json;
+      const deps = root.depends || json.depends || {};
+      const keys = Array.isArray(deps)
+        ? deps.map((d) => (typeof d === 'string' ? d : d && d.id)).filter(Boolean)
+        : Object.keys(deps);
+      for (const rawKey of keys) {
+        const k = String(rawKey).toLowerCase().trim();
+        if (k === 'fabric' || k.startsWith('fabric-')) {
+          if (k === 'fabric-language-kotlin') slugs.add('fabric-language-kotlin');
+          else if (k !== 'fabricloader') slugs.add('fabric-api');
+        } else if (KNOWN_API_MODRINTH_SLUGS[k]) {
+          slugs.add(KNOWN_API_MODRINTH_SLUGS[k]);
+        }
+      }
+      return [...slugs];
+    }
+
+    const tomlEntry = zip.getEntry('META-INF/neoforge.mods.toml') || zip.getEntry('META-INF/mods.toml');
+    if (tomlEntry) {
+      const toml = zip.readAsText(tomlEntry);
+      const depBlocks = toml.split(/\[\[dependencies\.[^\]]+\]\]/i).slice(1);
+      for (const blk of depBlocks) {
+        const depIdMatch = blk.match(/^\s*modId\s*=\s*"([^"]+)"/m);
+        const mandatoryMatch = blk.match(/^\s*mandatory\s*=\s*(true|false)/m);
+        const typeMatch = blk.match(/^\s*type\s*=\s*"([^"]+)"/m);
+        const isRequired = typeMatch
+          ? typeMatch[1].toLowerCase() === 'required'
+          : mandatoryMatch
+          ? mandatoryMatch[1] === 'true'
+          : true;
+        if (depIdMatch && isRequired) {
+          const k = depIdMatch[1].toLowerCase().trim();
+          if (KNOWN_API_MODRINTH_SLUGS[k]) slugs.add(KNOWN_API_MODRINTH_SLUGS[k]);
+        }
+      }
+    }
+  } catch {}
+  return [...slugs];
 }
 
 async function downloadFileTo(url, destPath) {
@@ -795,15 +1009,19 @@ async function installModrinthProject({
   iconUrl,
   author,
   projectType,
-  visited = new Set()
+  visited = new Set(),
+  exactVersionObj = null
 }) {
-  if (visited.has(projectId)) return [];
-  visited.add(projectId);
+  const visitKey = String(projectId || (exactVersionObj && exactVersionObj.project_id) || '').toLowerCase();
+  if (!visitKey || visited.has(visitKey)) return [];
+  visited.add(visitKey);
 
-  const ver = await resolveModrinthVersion(projectId, instance.mcVersion, instance.loader, projectType);
+  const ver =
+    exactVersionObj || (await resolveModrinthVersion(projectId, instance.mcVersion, instance.loader, projectType));
   if (!ver) {
     throw new Error(`${title || projectId} için ${instance.mcVersion} (${instance.loader}) uyumlu sürüm bulunamadı.`);
   }
+  if (ver.project_id) visited.add(String(ver.project_id).toLowerCase());
 
   const primaryFile = ver.files.find((f) => f.primary) || ver.files[0];
   if (!primaryFile) throw new Error('İndirilebilir dosya bulunamadı.');
@@ -813,7 +1031,7 @@ async function installModrinthProject({
   const destPath = path.join(instDir, subFolder, primaryFile.filename);
 
   send('modrinth:status', {
-    projectId,
+    projectId: ver.project_id || projectId,
     state: 'downloading',
     message: `${title || primaryFile.filename} indiriliyor...`
   });
@@ -835,29 +1053,80 @@ async function installModrinthProject({
 
   const installedList = [primaryFile.filename];
 
-  // Zorunlu bağımlılıkları (required dependencies) otomatik kur (ör. Fabric API)
+  // 1) Modrinth API'de tanımlı zorunlu bağımlılıklar (hem project_id hem version_id destekli!)
   if (projectType === 'mod' && Array.isArray(ver.dependencies)) {
     for (const dep of ver.dependencies) {
-      if (dep.dependency_type === 'required' && dep.project_id) {
+      if (dep.dependency_type !== 'required') continue;
+      let depProjectId = dep.project_id || null;
+      let depExactVer = null;
+
+      if (!depProjectId && dep.version_id) {
         try {
-          const pRes = await fetch(`${MODRINTH_API}/project/${dep.project_id}`, {
+          const vRes = await fetch(`${MODRINTH_API}/version/${encodeURIComponent(dep.version_id)}`, {
             headers: { 'User-Agent': USER_AGENT }
           });
-          const pInfo = pRes.ok ? await pRes.json() : { id: dep.project_id, title: 'Gerekli Kütüphane' };
+          if (vRes.ok) {
+            depExactVer = await vRes.json();
+            depProjectId = depExactVer && depExactVer.project_id;
+          }
+        } catch {}
+      }
+
+      if (depProjectId && !visited.has(String(depProjectId).toLowerCase())) {
+        try {
+          const pRes = await fetch(`${MODRINTH_API}/project/${encodeURIComponent(depProjectId)}`, {
+            headers: { 'User-Agent': USER_AGENT }
+          });
+          const pInfo = pRes.ok ? await pRes.json() : { id: depProjectId, title: 'Gerekli Kütüphane' };
           const subInstalled = await installModrinthProject({
             instance,
-            projectId: dep.project_id,
-            title: pInfo.title || dep.project_id,
+            projectId: depProjectId,
+            title: pInfo.title || depProjectId,
             iconUrl: pInfo.icon_url || null,
             author: '',
             projectType: 'mod',
-            visited
+            visited,
+            exactVersionObj: depExactVer
           });
           installedList.push(...subInstalled);
         } catch (e) {
-          send('game:log', { level: 'debug', msg: `[Modrinth]: Bağımlılık kurulamadı (${dep.project_id}): ${e.message}` });
+          send('game:log', { level: 'debug', msg: `[Modrinth]: Bağımlılık kurulamadı (${depProjectId}): ${e.message}` });
         }
       }
+    }
+  }
+
+  // 2) JAR içi fabric.mod.json / mods.toml taramasıyla Modrinth'te eksik girilmiş popüler API modlarını yakala
+  if (projectType === 'mod' && /\.jar$/i.test(destPath)) {
+    const existingMeta = loadModMetaFile(instDir);
+    const existingProjectIds = new Set(
+      Object.values(existingMeta)
+        .map((m) => String((m && m.projectId) || '').toLowerCase())
+        .filter(Boolean)
+    );
+    const extraApiSlugs = extractRequiredApiSlugsFromJar(destPath);
+    for (const slug of extraApiSlugs) {
+      if (visited.has(slug)) continue;
+      try {
+        const pRes = await fetch(`${MODRINTH_API}/project/${encodeURIComponent(slug)}`, {
+          headers: { 'User-Agent': USER_AGENT }
+        });
+        if (!pRes.ok) continue;
+        const pInfo = await pRes.json();
+        if (!pInfo || !pInfo.id) continue;
+        const pidLower = String(pInfo.id).toLowerCase();
+        if (visited.has(pidLower) || existingProjectIds.has(pidLower)) continue;
+        const subInstalled = await installModrinthProject({
+          instance,
+          projectId: pInfo.id,
+          title: pInfo.title || slug,
+          iconUrl: pInfo.icon_url || null,
+          author: '',
+          projectType: 'mod',
+          visited
+        });
+        installedList.push(...subInstalled);
+      } catch {}
     }
   }
 
@@ -3983,6 +4252,277 @@ ipcMain.handle('curseforge:importFile', async () => {
   try {
     const res = await installCurseForgeArchive(r.filePaths[0]);
     return { ok: true, ...res };
+  } catch (err) {
+    return { ok: false, error: err.message || String(err) };
+  }
+});
+
+// ---------------- Dahili Lumora Oyun İçi Menü Paketi (Resource Pack) ----------------
+const LUMORA_MENU_PACK_FILE = 'Lumora-Menu-Theme.zip';
+const LUMORA_MENU_PACK_ENTRY = `file/${LUMORA_MENU_PACK_FILE}`;
+
+function crc32Buf(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c ^= buf[i];
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function makePngChunk(type, data) {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const typeBuf = Buffer.from(type, 'ascii');
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32Buf(Buffer.concat([typeBuf, data])), 0);
+  return Buffer.concat([len, typeBuf, data, crc]);
+}
+
+function encodeRgbaPng(width, height, rgba) {
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 6; // RGBA
+  const raw = Buffer.alloc((width * 4 + 1) * height);
+  for (let y = 0; y < height; y++) {
+    raw[y * (width * 4 + 1)] = 0;
+    rgba.copy(raw, y * (width * 4 + 1) + 1, y * width * 4, (y + 1) * width * 4);
+  }
+  const idat = zlib.deflateSync(raw, { level: 6 });
+  return Buffer.concat([
+    sig,
+    makePngChunk('IHDR', ihdr),
+    makePngChunk('IDAT', idat),
+    makePngChunk('IEND', Buffer.alloc(0))
+  ]);
+}
+
+function generatePanoramaFacePng(faceIdx, size = 256) {
+  const rgba = Buffer.alloc(size * size * 4);
+  const isTop = faceIdx === 4;
+  const isBottom = faceIdx === 5;
+  for (let y = 0; y < size; y++) {
+    const ny = y / (size - 1);
+    for (let x = 0; x < size; x++) {
+      const nx = x / (size - 1);
+      const idx = (y * size + x) * 4;
+      let r = 8;
+      let g = 11;
+      let b = 24;
+
+      if (isTop) {
+        const d = Math.hypot(nx - 0.5, ny - 0.5);
+        const glow = Math.max(0, 1 - d * 1.45);
+        r = Math.round(10 + glow * 45);
+        g = Math.round(14 + glow * 28);
+        b = Math.round(30 + glow * 85);
+      } else if (isBottom) {
+        r = 6;
+        g = 8;
+        b = 18;
+      } else {
+        // Aurora dalga geçişi
+        const wave = Math.sin((nx + faceIdx * 0.25) * Math.PI * 2) * 0.14 + 0.42;
+        const band = Math.exp(-Math.pow((ny - wave) * 4.5, 2));
+        const band2 = Math.exp(-Math.pow((ny - (wave + 0.16)) * 5.2, 2));
+        const horizon = Math.max(0, 1 - Math.abs(ny - 0.55) * 2.1);
+
+        r = Math.min(255, Math.round(9 + band * 105 + band2 * 22 + horizon * 18));
+        g = Math.min(255, Math.round(13 + band * 58 + band2 * 175 + horizon * 24));
+        b = Math.min(255, Math.round(28 + band * 205 + band2 * 155 + horizon * 45));
+      }
+
+      // Deterministik yıldızlar (üst yarıda)
+      if (!isBottom && (isTop || ny < 0.62)) {
+        const hash = Math.sin((x + faceIdx * 317) * 12.9898 + y * 78.233) * 43758.5453;
+        const frac = hash - Math.floor(hash);
+        if (frac > 0.9965) {
+          const bright = Math.round(180 + (frac - 0.9965) * 20000);
+          r = Math.min(255, r + bright);
+          g = Math.min(255, g + bright);
+          b = Math.min(255, b + bright);
+        }
+      }
+
+      rgba[idx] = r;
+      rgba[idx + 1] = g;
+      rgba[idx + 2] = b;
+      rgba[idx + 3] = 255;
+    }
+  }
+  return encodeRgbaPng(size, size, rgba);
+}
+
+function generateModernButtonPng(mode) {
+  const w = 200;
+  const h = 20;
+  const rgba = Buffer.alloc(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      const isBorder = x === 0 || y === 0 || x === w - 1 || y === h - 1;
+      const isInnerGlow = x === 1 || y === 1 || x === w - 2 || y === h - 2;
+      const nx = x / (w - 1);
+
+      if (mode === 'disabled') {
+        rgba[idx] = isBorder ? 45 : 18;
+        rgba[idx + 1] = isBorder ? 50 : 20;
+        rgba[idx + 2] = isBorder ? 68 : 32;
+        rgba[idx + 3] = isBorder ? 170 : 145;
+      } else if (mode === 'highlighted') {
+        if (isBorder) {
+          rgba[idx] = Math.round(124 + nx * (32 - 124));
+          rgba[idx + 1] = Math.round(92 + nx * (214 - 92));
+          rgba[idx + 2] = Math.round(255 + nx * (168 - 255));
+          rgba[idx + 3] = 255;
+        } else {
+          rgba[idx] = isInnerGlow ? 48 : 34;
+          rgba[idx + 1] = isInnerGlow ? 42 : 30;
+          rgba[idx + 2] = isInnerGlow ? 98 : 74;
+          rgba[idx + 3] = 232;
+        }
+      } else {
+        if (isBorder) {
+          rgba[idx] = 116;
+          rgba[idx + 1] = 102;
+          rgba[idx + 2] = 215;
+          rgba[idx + 3] = 205;
+        } else {
+          rgba[idx] = isInnerGlow ? 24 : 15;
+          rgba[idx + 1] = isInnerGlow ? 28 : 19;
+          rgba[idx + 2] = isInnerGlow ? 50 : 38;
+          rgba[idx + 3] = 215;
+        }
+      }
+    }
+  }
+  return encodeRgbaPng(w, h, rgba);
+}
+
+function buildLumoraMenuPackZip(destZipPath) {
+  const zip = new AdmZip();
+  const mcmeta = {
+    pack: {
+      pack_format: 46,
+      supported_formats: { min_inclusive: 15, max_inclusive: 64 },
+      description: '§dLumora §bMain Menu Theme §7(Aurora Panorama & Modern UI)'
+    }
+  };
+  zip.addFile('pack.mcmeta', Buffer.from(JSON.stringify(mcmeta, null, 2), 'utf8'));
+
+  const iconFile = path.join(__dirname, 'assets', 'icon.png');
+  if (fs.existsSync(iconFile)) {
+    zip.addFile('pack.png', fs.readFileSync(iconFile));
+  }
+
+  for (let i = 0; i < 6; i++) {
+    zip.addFile(
+      `assets/minecraft/textures/gui/title/background/panorama_${i}.png`,
+      generatePanoramaFacePng(i, 256)
+    );
+  }
+
+  // Yumuşak karartma katmanı (panorama_overlay.png)
+  const overlay = Buffer.alloc(16 * 16 * 4);
+  for (let i = 0; i < overlay.length; i += 4) {
+    overlay[i] = 8;
+    overlay[i + 1] = 10;
+    overlay[i + 2] = 22;
+    overlay[i + 3] = 64;
+  }
+  zip.addFile('assets/minecraft/textures/gui/title/background/panorama_overlay.png', encodeRgbaPng(16, 16, overlay));
+
+  // Modern cam buton dokuları (MC 1.20.2+ sprite sistemi)
+  zip.addFile('assets/minecraft/textures/gui/sprites/widget/button.png', generateModernButtonPng('normal'));
+  zip.addFile('assets/minecraft/textures/gui/sprites/widget/button_highlighted.png', generateModernButtonPng('highlighted'));
+  zip.addFile('assets/minecraft/textures/gui/sprites/widget/button_disabled.png', generateModernButtonPng('disabled'));
+
+  // Özel Lumora splash yazıları
+  const splashes = [
+    'Lumora Launcher ile oynanıyor!',
+    'Open Source & Fast!',
+    'Aurora Vibes!',
+    'Modrinth + CurseForge Ready!',
+    '3D Skin Studio Inside!',
+    'Zero Ads, Pure Minecraft!',
+    'Low-RAM Mode Active!',
+    'lumora-launcher on GitHub!'
+  ].join('\n');
+  zip.addFile('assets/minecraft/texts/splashes.txt', Buffer.from(splashes, 'utf8'));
+
+  fs.mkdirSync(path.dirname(destZipPath), { recursive: true });
+  zip.writeZip(destZipPath);
+}
+
+function readResourcePacksFromOptions(optionsPath) {
+  if (!fs.existsSync(optionsPath)) return [];
+  const text = fs.readFileSync(optionsPath, 'utf8');
+  const m = text.match(/^resourcePacks:\[(.*)\]$/m);
+  if (!m) return [];
+  try {
+    return JSON.parse(`[${m[1]}]`);
+  } catch {
+    return [];
+  }
+}
+
+function setMenuPackInOptions(optionsPath, enable) {
+  let lines = fs.existsSync(optionsPath) ? fs.readFileSync(optionsPath, 'utf8').split(/\r?\n/) : [];
+  let idx = lines.findIndex((l) => l.startsWith('resourcePacks:'));
+  let packs = ['vanilla'];
+  if (idx !== -1) {
+    const m = lines[idx].match(/^resourcePacks:\[(.*)\]$/);
+    if (m) {
+      try {
+        packs = JSON.parse(`[${m[1]}]`);
+      } catch {
+        packs = ['vanilla'];
+      }
+    }
+  }
+  packs = packs.filter((p) => p !== LUMORA_MENU_PACK_ENTRY);
+  if (enable) {
+    if (!packs.includes('vanilla')) packs.unshift('vanilla');
+    packs.push(LUMORA_MENU_PACK_ENTRY);
+  }
+  const newLine = `resourcePacks:${JSON.stringify(packs)}`;
+  if (idx !== -1) lines[idx] = newLine;
+  else lines.push(newLine);
+  fs.mkdirSync(path.dirname(optionsPath), { recursive: true });
+  fs.writeFileSync(optionsPath, lines.filter((l, i, arr) => i < arr.length - 1 || l !== '').join('\n') + '\n', 'utf8');
+}
+
+ipcMain.handle('menuPack:status', (_e, { instanceId }) => {
+  try {
+    const instDir = getInstanceDir(instanceId || 'default-vanilla');
+    const zipExists = fs.existsSync(path.join(instDir, 'resourcepacks', LUMORA_MENU_PACK_FILE));
+    const packs = readResourcePacksFromOptions(path.join(instDir, 'options.txt'));
+    return { ok: true, enabled: zipExists && packs.includes(LUMORA_MENU_PACK_ENTRY) };
+  } catch {
+    return { ok: true, enabled: false };
+  }
+});
+
+ipcMain.handle('menuPack:toggle', (_e, { instanceId, enabled }) => {
+  try {
+    const instDir = getInstanceDir(instanceId || 'default-vanilla');
+    const zipPath = path.join(instDir, 'resourcepacks', LUMORA_MENU_PACK_FILE);
+    const optionsPath = path.join(instDir, 'options.txt');
+    if (enabled) {
+      buildLumoraMenuPackZip(zipPath);
+      setMenuPackInOptions(optionsPath, true);
+    } else {
+      setMenuPackInOptions(optionsPath, false);
+      if (fs.existsSync(zipPath)) {
+        try {
+          fs.unlinkSync(zipPath);
+        } catch {}
+      }
+    }
+    return { ok: true, enabled: !!enabled };
   } catch (err) {
     return { ok: false, error: err.message || String(err) };
   }

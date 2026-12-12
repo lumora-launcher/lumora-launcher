@@ -2000,7 +2000,97 @@
   for (const [k, obj] of Object.entries(V130_TRANSLATIONS)) {
     if (EXTRA_TRANSLATIONS[k]) Object.assign(EXTRA_TRANSLATIONS[k], obj);
   }
+  const V150_TRANSLATIONS = {
+    tr: {
+      mp_on: '✨ Oyun İçi Lumora Menü: Açık',
+      mp_off: '✨ Oyun İçi Lumora Menü: Kapalı',
+      mp_toast_on: '✨ Lumora Aurora Menü Teması aktif profile kuruldu! Oyunu açtığında aktif olacak.',
+      mp_toast_off: 'Oyun içi Lumora Menü Teması kapatıldı.',
+      bento_worlds: '🌍 Son Dünyalar (Hızlı Giriş)',
+      bento_servers: '🌐 Hızlı Sunucular',
+      bento_all: 'Tümü →',
+      bento_no_worlds: 'Bu profilde henüz dünya yok. Oyuna girip ilk dünyanı oluştur!',
+      bento_no_servers: 'Kayıtlı sunucu yok. Sunucular sekmesinden ekleyebilirsin.',
+      mr_relaxed_tag: ' · (Yakın sürümler dahil)'
+    },
+    en: {
+      mp_on: '✨ Lumora In-Game Menu: ON',
+      mp_off: '✨ Lumora In-Game Menu: OFF',
+      mp_toast_on: '✨ Lumora Aurora Menu Theme enabled for this profile!',
+      mp_toast_off: 'Lumora In-Game Menu Theme disabled.',
+      bento_worlds: '🌍 Recent Worlds (QuickPlay)',
+      bento_servers: '🌐 Quick Join Servers',
+      bento_all: 'All →',
+      bento_no_worlds: 'No singleplayer worlds in this profile yet.',
+      bento_no_servers: 'No saved servers yet.',
+      mr_relaxed_tag: ' · (Includes nearby versions)'
+    },
+    de: {
+      mp_on: '✨ Lumora Spielmenü: AN',
+      mp_off: '✨ Lumora Spielmenü: AUS',
+      mp_toast_on: '✨ Lumora Aurora Menü-Theme aktiviert!',
+      mp_toast_off: 'Lumora Spielmenü deaktiviert.',
+      bento_worlds: '🌍 Letzte Welten (Schnellstart)',
+      bento_servers: '🌐 Schnellbeitritt Server',
+      bento_all: 'Alle →',
+      bento_no_worlds: 'Noch keine Welten in diesem Profil.',
+      bento_no_servers: 'Keine Server gespeichert.',
+      mr_relaxed_tag: ' · (Ähnliche Versionen)'
+    },
+    es: {
+      mp_on: '✨ Menú Lumora en juego: SÍ',
+      mp_off: '✨ Menú Lumora en juego: NO',
+      mp_toast_on: '✨ ¡Tema de menú Lumora Aurora activado!',
+      mp_toast_off: 'Tema de menú Lumora desactivado.',
+      bento_worlds: '🌍 Mundos recientes (Inicio rápido)',
+      bento_servers: '🌐 Servidores rápidos',
+      bento_all: 'Todos →',
+      bento_no_worlds: 'Aún no hay mundos en este perfil.',
+      bento_no_servers: 'No hay servidores guardados.',
+      mr_relaxed_tag: ' · (Incluye versiones cercanas)'
+    },
+    ru: {
+      mp_on: '✨ Меню Lumora в игре: ВКЛ',
+      mp_off: '✨ Меню Lumora в игре: ВЫКЛ',
+      mp_toast_on: '✨ Тема меню Lumora Aurora включена для профиля!',
+      mp_toast_off: 'Тема меню Lumora отключена.',
+      bento_worlds: '🌍 Последние миры (Быстрый вход)',
+      bento_servers: '🌐 Быстрые серверы',
+      bento_all: 'Все →',
+      bento_no_worlds: 'В этом профиле пока нет миров.',
+      bento_no_servers: 'Нет сохранённых серверов.',
+      mr_relaxed_tag: ' · (Близкие версии)'
+    },
+    fr: {
+      mp_on: '✨ Menu Lumora en jeu : ON',
+      mp_off: '✨ Menu Lumora en jeu : OFF',
+      mp_toast_on: '✨ Thème de menu Lumora Aurora activé !',
+      mp_toast_off: 'Thème de menu Lumora désactivé.',
+      bento_worlds: '🌍 Mondes récents (QuickPlay)',
+      bento_servers: '🌐 Serveurs rapides',
+      bento_all: 'Tout →',
+      bento_no_worlds: 'Aucun monde dans ce profil.',
+      bento_no_servers: 'Aucun serveur enregistré.',
+      mr_relaxed_tag: ' · (Versions proches incluses)'
+    },
+    pt: {
+      mp_on: '✨ Menu Lumora no jogo: ON',
+      mp_off: '✨ Menu Lumora no jogo: OFF',
+      mp_toast_on: '✨ Tema de menu Lumora Aurora ativado!',
+      mp_toast_off: 'Tema de menu Lumora desativado.',
+      bento_worlds: '🌍 Mundos recentes (QuickPlay)',
+      bento_servers: '🌐 Servidores rápidos',
+      bento_all: 'Todos →',
+      bento_no_worlds: 'Nenhum mundo neste perfil ainda.',
+      bento_no_servers: 'Nenhum servidor salvo.',
+      mr_relaxed_tag: ' · (Versões próximas incluídas)'
+    }
+  };
+
   for (const [k, obj] of Object.entries(V140_TRANSLATIONS)) {
+    if (EXTRA_TRANSLATIONS[k]) Object.assign(EXTRA_TRANSLATIONS[k], obj);
+  }
+  for (const [k, obj] of Object.entries(V150_TRANSLATIONS)) {
     if (EXTRA_TRANSLATIONS[k]) Object.assign(EXTRA_TRANSLATIONS[k], obj);
   }
 
@@ -2268,6 +2358,10 @@
     setText('#btnModDoctorLaunchAnyway .play-label', d.doc_launch_anyway);
     setText('#btnScPreviewCopy .play-label', d.sc_copy_preview_btn);
     setPlaceholder('#cmdPaletteInput', d.cmd_ph);
+    setText('#bentoWorldsTitle', d.bento_worlds);
+    setText('#bentoServersTitle', d.bento_servers);
+    setText('#bentoWorldsAll', d.bento_all);
+    setText('#bentoServersAll', d.bento_all);
 
     return activeLang;
   }
