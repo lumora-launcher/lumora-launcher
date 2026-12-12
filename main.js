@@ -73,6 +73,7 @@ function defaultSettings() {
     layoutStyle: 'modern',
     animationsEnabled: true,
     splashEnabled: true,
+    autoLumoraClientUi: true,
     autoUpdateCheck: true
   };
 }
@@ -3230,6 +3231,17 @@ ipcMain.handle('game:launch', async (_e, s) => {
     }
 
     const modsCount = countDirFiles(path.join(instanceDir, 'mods'), /\.jar$/i);
+    if (mergedSettings.autoLumoraClientUi !== false && activeInst) {
+      try {
+        await ensureLumoraClientUiForLaunch(activeInst, instanceDir);
+      } catch (uiErr) {
+        send('game:log', {
+          level: 'debug',
+          msg: `[Lumora Client UI]: Otomatik kurulum atlandı (${uiErr.message})`
+        });
+      }
+    }
+
     setDiscordActivity({
       details: `${activeInst ? activeInst.name : 'Minecraft'} (${loader.toUpperCase()} ${mcVersion})`,
       state: s.quickPlayServer
@@ -4887,6 +4899,114 @@ function hasFancyMenuInstalled(instDir) {
   return fs.readdirSync(modsDir).some((f) => /fancymenu/i.test(f) && /\.jar$/i.test(f));
 }
 
+function hasDrippyLoadingInstalled(instDir) {
+  const modsDir = path.join(instDir, 'mods');
+  if (!fs.existsSync(modsDir)) return false;
+  return fs.readdirSync(modsDir).some((f) => /drippy/i.test(f) && /\.jar$/i.test(f));
+}
+
+// Drippy Loading Screen modunu karanlık Lumora Aurora yükleme ekranına dönüştürür (kırmızı Mojang ekranını kaldırır)
+function writeLumoraDrippyLoadingLayout(instDir) {
+  const customDir = path.join(instDir, 'config', 'fancymenu', 'customization');
+  fs.mkdirSync(customDir, { recursive: true });
+  const nowTs = Date.now();
+  const content = `type = fancymenu_layout
+
+layout-meta {
+  identifier = drippy_loading_overlay
+  render_custom_elements_behind_vanilla = false
+  last_edited_time = ${nowTs}
+  is_enabled = true
+  randommode = false
+  randomgroup = 1
+  randomonlyfirsttime = false
+  layout_index = 0
+}
+
+customization {
+  action = backgroundoptions
+  keepaspectratio = false
+}
+
+customization {
+  action = setbackgroundcolor
+  color = #090D1A
+}
+
+vanilla_button {
+  instance_identifier = mojang_logo
+  is_hidden = true
+}
+
+element {
+  source = [source:local]/config/fancymenu/assets/lumora_logo.png
+  repeat_texture = false
+  nine_slice_texture = false
+  element_type = image
+  instance_identifier = lumora_loading_logo
+  appearance_delay = no_delay
+  fade_in_v2 = no_fading
+  fade_out = false
+  orientation = mid-centered
+  x = -110
+  y = -48
+  width = 220
+  height = 63
+  is_hidden = false
+}
+
+vanilla_button {
+  instance_identifier = progress_bar
+  orientation = mid-centered
+  x = -120
+  y = 38
+  width = 240
+  height = 10
+  bar_color = #20D6A8
+  background_color = #171D34
+  border_color = #7C5CFF
+  is_hidden = false
+}
+`;
+  fs.writeFileSync(path.join(customDir, 'drippy_loading_overlay_layout.txt'), content, 'utf8');
+}
+
+async function ensureLumoraClientUiForLaunch(inst, instDir) {
+  const zipPath = path.join(instDir, 'resourcepacks', LUMORA_MENU_PACK_FILE);
+  const optionsPath = path.join(instDir, 'options.txt');
+  buildLumoraMenuPackZip(zipPath);
+  setMenuPackInOptions(optionsPath, true);
+
+  if (inst && inst.loader && inst.loader !== 'vanilla' && inst.loader !== 'optifine') {
+    if (!hasFancyMenuInstalled(instDir)) {
+      await installModrinthProject({
+        instance: inst,
+        projectId: 'fancymenu',
+        title: 'FancyMenu',
+        iconUrl: null,
+        author: 'Keksuccino',
+        projectType: 'mod'
+      }).catch(() => {});
+    }
+    if (!hasDrippyLoadingInstalled(instDir)) {
+      await installModrinthProject({
+        instance: inst,
+        projectId: 'drippy-loading-screen',
+        title: 'Drippy Loading Screen',
+        iconUrl: null,
+        author: 'Keksuccino',
+        projectType: 'mod'
+      }).catch(() => {});
+    }
+    if (hasFancyMenuInstalled(instDir)) {
+      writeLumoraFancyMenuLayout(instDir);
+      if (hasDrippyLoadingInstalled(instDir)) {
+        writeLumoraDrippyLoadingLayout(instDir);
+      }
+    }
+  }
+}
+
 function readResourcePacksFromOptions(optionsPath) {
   if (!fs.existsSync(optionsPath)) return [];
   const text = fs.readFileSync(optionsPath, 'utf8');
@@ -5009,5 +5129,59 @@ ipcMain.handle('menuPack:toggle', async (_e, { instanceId, enabled }) => {
     return { ok: true, enabled: !!enabled, clientUiActive: clientUiInstalled };
   } catch (err) {
     return { ok: false, error: err.message || String(err) };
+  }
+});
+
+// ---------------- Resmi Minecraft Haberleri & Yama Notları Akışı ----------------
+let newsCache = { ts: 0, items: [] };
+
+function stripHtmlClean(html) {
+  return String(html || '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(?:p|div|li|h[1-6])>/gi, '\n')
+    .replace(/<li>/gi, '• ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+ipcMain.handle('news:fetch', async (_e, { force = false } = {}) => {
+  try {
+    if (!force && newsCache.items.length > 0 && Date.now() - newsCache.ts < 15 * 60 * 1000) {
+      return { ok: true, items: newsCache.items };
+    }
+    const res = await fetch('https://launchercontent.mojang.com/v2/javaPatchNotes.json', {
+      headers: { 'User-Agent': USER_AGENT }
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    const entries = Array.isArray(json.entries) ? json.entries.slice(0, 12) : [];
+    const items = entries.map((e) => {
+      const rawImg = e.image && e.image.url ? e.image.url : '';
+      const imageUrl = rawImg
+        ? rawImg.startsWith('http')
+          ? rawImg
+          : `https://launchercontent.mojang.com${rawImg}`
+        : '';
+      const plain = stripHtmlClean(e.body || e.shortText || '');
+      return {
+        id: e.id || e.version || e.title,
+        title: e.title || 'Minecraft Update',
+        version: e.version || '',
+        type: e.type || 'release',
+        imageUrl,
+        summary: e.shortText || plain.split('\n')[0] || '',
+        body: plain
+      };
+    });
+    newsCache = { ts: Date.now(), items };
+    return { ok: true, items };
+  } catch (err) {
+    return { ok: false, items: newsCache.items || [], error: err.message || String(err) };
   }
 });

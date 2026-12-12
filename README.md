@@ -7,7 +7,7 @@
   <h1>Lumora Launcher</h1>
   <p><strong>Modern, fast, and 100% open-source Minecraft Launcher — Built with Electron</strong></p>
   <p>
-    <img src="https://img.shields.io/badge/version-v1.6.0--beta-orange?style=for-the-badge" alt="Version" />
+    <img src="https://img.shields.io/badge/version-v1.6.1--beta-orange?style=for-the-badge" alt="Version" />
     <img src="https://img.shields.io/badge/license-MIT-20d6a8?style=for-the-badge" alt="MIT License" />
     <img src="https://img.shields.io/badge/platform-Windows%20|%20Linux%20|%20macOS-7c5cff?style=for-the-badge" alt="Cross-Platform" />
     <img src="https://img.shields.io/badge/languages-7%20(TR%20|%20EN%20|%20DE%20|%20ES%20|%20RU%20|%20FR%20|%20PT)-38bdf8?style=for-the-badge" alt="7 Languages" />
@@ -151,9 +151,10 @@ npm run dist:mac       # macOS .dmg
 
 ## 🇹🇷 Türkçe
 
-### ✨ Neler Var? (v1.6.0-beta)
+### ✨ Neler Var? (v1.6.1-beta)
 
-- **🎮 Lumora Client UI v2 (LabyMod/Badlion Tarzı Oyun İçi Menü + İntro):** Tek tıkla modlu profillerde sol yarı saydam cam kenar menüsü, fade-in açılış animasyonu, özel **LUMORA CLIENT** logosu, canlı 3B oyuncu modeli (`FancyMenu v3`) ve MC 26.x uyumlu dikişsiz 360° **Aurora + Dağ Panoraması** kurar.
+- **🎮 Otomatik Lumora Client UI & Karanlık Açılış Ekranı:** Hiçbir profile tek tek tıklamadan tüm profillerde oyun başlarken otomatik uygulanır; kırmızı Mojang yükleme ekranını karanlık Aurora ekranına dönüştürür (`Drippy Loading Screen`), LabyMod tarzı sol cam menü + 3D oyuncu (`FancyMenu v3`) ve MC 26.x uyumlu dikişsiz 360° **Aurora + Dağ Panoraması** kurar.
+- **📰 Resmi Minecraft Haberleri & Yama Notları + Ayarlar İçi Görünüm:** Kenar çubuğundan tek tıkla canlı Mojang yama notlarını okuyabilir, Ayarlar içindeki *Görünüm & Client UI* sekmesinden tema ve alt bar düzenini özelleştirebilirsin.
 
 - **🎨 Yeni Nesil Bento Hero Arayüzü & Yüzen Dock:** Sinematik cam hero banner, ana sayfada **Son Dünyalar (QuickPlay)** + **Hızlı Sunucular** Bento kartları ve yüzen cam kenar çubuğu.
 - **✨ Dahili Lumora Oyun İçi Menü Paketi:** Tek tıkla aktif profile özel 360° **Aurora Panorama**, modern cam butonlar ve özel splash yazıları ekler (Vanilla dahil her sürümle %100 uyumlu, 0 FPS kaybı).

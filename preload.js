@@ -110,6 +110,7 @@ contextBridge.exposeInMainWorld('api', {
   copyScreenshot: (instanceId, fileName) => ipcRenderer.invoke('screenshots:copy', { instanceId, fileName }),
   getMenuPackStatus: (instanceId) => ipcRenderer.invoke('menuPack:status', { instanceId }),
   toggleMenuPack: (instanceId, enabled) => ipcRenderer.invoke('menuPack:toggle', { instanceId, enabled }),
+  fetchMinecraftNews: (force = false) => ipcRenderer.invoke('news:fetch', { force }),
 
   // Güncelleme
   checkForUpdates: () => ipcRenderer.invoke('update:check'),

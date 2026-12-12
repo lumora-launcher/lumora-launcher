@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy"
-    content="default-src 'self'; img-src 'self' https://mc-heads.net https://cdn.modrinth.com https://*.modrinth.com data:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+    content="default-src 'self'; img-src 'self' https://mc-heads.net https://cdn.modrinth.com https://*.modrinth.com https://launchercontent.mojang.com data:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
   <title>Lumora Launcher</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -49,7 +49,7 @@
       </div>
       <span class="brand-name">Lumora</span>
       <span class="beta-pill" id="betaChannelBadge" title="Beta Önizleme Kanalı — Normal sürümden bağımsız kurulur">🧪 BETA</span>
-      <span class="version-pill" id="appVersionBadge" title="Güncellemeleri kontrol et">v1.6.0-beta</span>
+      <span class="version-pill" id="appVersionBadge" title="Güncellemeleri kontrol et">v1.6.1-beta</span>
     </div>
 
     <div class="titlebar-quick">
@@ -110,9 +110,9 @@
         <svg viewBox="0 0 24 24"><path d="M4 4h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm0 8h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2Zm3-5a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 8a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z"/></svg>
         <span>Sunucular</span>
       </button>
-      <button class="nav-btn" data-page="appearance" title="Görünüm & Arayüz">
-        <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0 0 20 2.5 2.5 0 0 0 2.5-2.5c0-.6-.2-1.2-.6-1.6-.4-.4-.6-.9-.6-1.4a2.5 2.5 0 0 1 2.5-2.5H17a5 5 0 0 0 5-5c0-4.9-4.5-9-10-9Zm-5.5 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm3 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Z"/></svg>
-        <span>Görünüm</span>
+      <button class="nav-btn" data-page="news" title="Minecraft Haberleri & Yama Notları">
+        <svg viewBox="0 0 24 24"><path d="M4 5h16a2 2 0 0 1 2 2v10a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V7a2 2 0 0 1 2-2Zm2 4v2h6V9H6Zm0 4v2h12v-2H6Zm8-4v2h4V9h-4Z"/></svg>
+        <span>Haberler</span>
       </button>
       <button class="nav-btn" data-page="settings" title="Ayarlar">
         <svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1L11 21h4l.4-2.9a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5L19.4 13ZM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z" transform="translate(-1 0)"/></svg>
@@ -145,10 +145,6 @@
                 <span id="netStatusText">Mojang API kontrol ediliyor...</span>
               </div>
               <span class="beta-hero-pill" id="betaHeroBadge">🧪 BETA ÖNİZLEME SÜRÜMÜ</span>
-              <button type="button" class="menu-pack-pill" id="btnHomeMenuPack" title="Aktif profil için Minecraft ana menüsüne özel Lumora Aurora Panorama ve modern buton teması uygular (Vanilla dahil her sürümde çalışır)">
-                <span class="mp-dot"></span>
-                <span id="homeMenuPackLabel">✨ Oyun İçi Lumora Menü: Kapalı</span>
-              </button>
             </div>
             <p class="eyebrow" id="greeting">Tekrar hoş geldin</p>
             <h1>Maceraya <span class="gradient-text">hazır mısın?</span></h1>
@@ -256,6 +252,14 @@
             </div>
             <div class="bento-list" id="bentoServersList"></div>
           </div>
+        </div>
+
+        <div class="bento-card glass home-news-card stagger-3" id="homeNewsCard">
+          <div class="bento-head">
+            <strong id="homeNewsTitle">📰 Minecraft Haberleri & Yama Notları</strong>
+            <button type="button" class="link-btn" data-goto-link="news" id="homeNewsAll">Tümü →</button>
+          </div>
+          <div class="home-news-row" id="homeNewsRow"></div>
         </div>
       </section>
 
@@ -499,134 +503,29 @@
         <div class="servers-list stagger-2" id="serversList"></div>
       </section>
 
-      <!-- ============ GÖRÜNÜM & TASARIMLAR ============ -->
-      <section class="page" id="page-appearance">
-        <h2 class="page-title">Görünüm ve Arayüz Tasarımı</h2>
-
-        <div class="settings-grid">
-          <div class="card glass wide stagger-1">
-            <div class="card-head">
-              <div>
-                <h3>Renk Temaları</h3>
-                <small class="hint">Launcher'ın atmosferini ve ışıklandırmasını anında değiştir</small>
-              </div>
-              <span class="badge" id="activeThemeBadge">Aurora</span>
-            </div>
-            <div class="theme-grid" id="themeGrid">
-              <button class="theme-card active" data-theme="aurora">
-                <div class="theme-preview" style="background:linear-gradient(135deg,#0b0d14 30%,#7c5cff 80%,#20d6a8)"></div>
-                <div class="theme-info">
-                  <strong>Aurora</strong>
-                  <span>Mor & Turkuaz Kuzey Işıkları</span>
-                </div>
-              </button>
-              <button class="theme-card" data-theme="emerald">
-                <div class="theme-preview" style="background:linear-gradient(135deg,#07120e 30%,#10b981 80%,#84cc16)"></div>
-                <div class="theme-info">
-                  <strong>Zümrüt</strong>
-                  <span>Minecraft Yeşili & Orman</span>
-                </div>
-              </button>
-              <button class="theme-card" data-theme="nether">
-                <div class="theme-preview" style="background:linear-gradient(135deg,#14080a 30%,#ff4d4d 80%,#ff9f1c)"></div>
-                <div class="theme-info">
-                  <strong>Nether</strong>
-                  <span>Lav Kızılı & Magma Turuncusu</span>
-                </div>
-              </button>
-              <button class="theme-card" data-theme="cyber">
-                <div class="theme-preview" style="background:linear-gradient(135deg,#090614 30%,#ff2a85 80%,#00f0ff)"></div>
-                <div class="theme-info">
-                  <strong>Cyberpunk</strong>
-                  <span>Neon Pembe & Elektrik Mavisi</span>
-                </div>
-              </button>
-              <button class="theme-card" data-theme="frost">
-                <div class="theme-preview" style="background:linear-gradient(135deg,#071018 30%,#38bdf8 80%,#818cf8)"></div>
-                <div class="theme-info">
-                  <strong>Buzul</strong>
-                  <span>Soğuk Safir & Kutup Mavisi</span>
-                </div>
-              </button>
-            </div>
+      <!-- ============ MINECRAFT HABERLERİ & YAMA NOTLARI ============ -->
+      <section class="page" id="page-news">
+        <div class="page-head-row">
+          <div>
+            <h2 class="page-title" id="newsPageTitle">Minecraft Haberleri & Yama Notları</h2>
+            <p class="sub-sm" id="newsPageSub">Resmi Mojang Java Edition güncellemeleri ve yama notları anlık olarak listelenir.</p>
           </div>
-
-          <div class="card glass wide stagger-2">
-            <div class="card-head">
-              <div>
-                <h3>Arayüz Düzeni (Layout)</h3>
-                <small class="hint">Ana sayfanın ve menülerin yerleşim tarzını seç</small>
-              </div>
-              <span class="badge" id="activeLayoutBadge">Modern</span>
-            </div>
-            <div class="layout-grid" id="layoutGrid">
-              <button class="layout-card active" data-layout="modern">
-                <div class="layout-sketch sketch-modern">
-                  <div class="sk-side"></div>
-                  <div class="sk-body">
-                    <div class="sk-hero"></div>
-                    <div class="sk-bar"></div>
-                  </div>
-                </div>
-                <strong>Modern Kartlar</strong>
-                <span>Sol menü, geniş karşılama alanı ve bilgi kartları</span>
-              </button>
-
-              <button class="layout-card" data-layout="compact">
-                <div class="layout-sketch sketch-compact">
-                  <div class="sk-body">
-                    <div class="sk-center-box"></div>
-                    <div class="sk-dock"></div>
-                  </div>
-                </div>
-                <strong>Sinematik Alt Bar</strong>
-                <span>Tam ekran odaklı, alt kontrol barlı esports tarzı</span>
-              </button>
-
-              <button class="layout-card" data-layout="minimal">
-                <div class="layout-sketch sketch-minimal">
-                  <div class="sk-side"></div>
-                  <div class="sk-body">
-                    <div class="sk-focus"></div>
-                  </div>
-                </div>
-                <strong>Minimalist Odak</strong>
-                <span>Ortalanmış tek kart, sade ve dikkat dağıtmayan görünüm</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="card glass stagger-3">
-            <div class="card-head"><h3>Animasyonlar</h3></div>
-            <div class="toggle-row">
-              <div>
-                <div class="toggle-title">Arayüz ve arka plan animasyonları</div>
-                <small class="hint">Yüzen ışıklar, parçacıklar ve geçiş efektleri</small>
-              </div>
-              <label class="switch"><input type="checkbox" id="animationsEnabled" checked /><span></span></label>
-            </div>
-          </div>
-
-          <div class="card glass stagger-3">
-            <div class="card-head">
-              <h3>Açılış Animasyonu</h3>
-              <button class="ghost-btn" id="btnReplaySplash">Şimdi Önizle</button>
-            </div>
-            <div class="toggle-row">
-              <div>
-                <div class="toggle-title">Başlangıçta Lumora introsunu göster</div>
-                <small class="hint">Launcher açılırken sinematik logo animasyonu oynatılır</small>
-              </div>
-              <label class="switch"><input type="checkbox" id="splashEnabled" checked /><span></span></label>
-            </div>
-          </div>
+          <button class="ghost-btn" id="btnRefreshNews">🔄 Yenile</button>
         </div>
+        <div class="news-grid" id="newsGrid"></div>
       </section>
 
-      <!-- ============ AYARLAR ============ -->
+      <!-- ============ AYARLAR (OYUN & GÖRÜNÜM BİRLEŞİK) ============ -->
       <section class="page" id="page-settings">
-        <h2 class="page-title">Oyun & Sistem Ayarları</h2>
-        <div class="settings-grid">
+        <div class="page-head-row">
+          <h2 class="page-title" style="margin:12px 0">Oyun & Sistem Ayarları</h2>
+          <div class="sub-tabs" id="settingsTabs" style="margin:0">
+            <button type="button" class="sub-tab active" data-stab="general" id="tabBtnSetGeneral">⚙️ Oyun & Sistem</button>
+            <button type="button" class="sub-tab" data-stab="appearance" id="tabBtnSetAppearance">🎨 Görünüm & Client UI</button>
+          </div>
+        </div>
+
+        <div class="settings-grid" id="settingsTabGeneral">
 
           <div class="card glass stagger-1">
             <div class="card-head">
@@ -747,6 +646,142 @@
             </div>
           </div>
         </div>
+
+        <div class="settings-grid hidden" id="settingsTabAppearance">
+          <div class="card glass wide">
+            <div class="card-head">
+              <div>
+                <h3 id="clientUiCardTitle">✨ Oyun İçi Lumora Client UI & Özel Açılış Ekranı</h3>
+                <small class="hint" id="clientUiCardSub">Tek tek profil seçmeden tüm profillerde oyun başlarken otomatik uygulanır</small>
+              </div>
+            </div>
+            <div class="toggle-row">
+              <div>
+                <div class="toggle-title" id="autoClientUiTitle">Oyun İçi Lumora Client UI & Koyu Açılış Ekranı</div>
+                <small class="hint" id="autoClientUiHint">Modlu profillerde karanlık Aurora yükleme ekranı (Mojang kırmızı ekranı yerine), LabyMod tarzı sol cam menü + 3D oyuncu ve 360° Aurora panoramayı otomatik uygular</small>
+              </div>
+              <label class="switch"><input type="checkbox" id="autoLumoraClientUi" checked /><span></span></label>
+            </div>
+          </div>
+
+          <div class="card glass wide">
+            <div class="card-head">
+              <div>
+                <h3>Renk Temaları</h3>
+                <small class="hint">Launcher'ın atmosferini ve ışıklandırmasını anında değiştir</small>
+              </div>
+              <span class="badge" id="activeThemeBadge">Aurora</span>
+            </div>
+            <div class="theme-grid" id="themeGrid">
+              <button class="theme-card active" data-theme="aurora">
+                <div class="theme-preview" style="background:linear-gradient(135deg,#0b0d14 30%,#7c5cff 80%,#20d6a8)"></div>
+                <div class="theme-info">
+                  <strong>Aurora</strong>
+                  <span>Mor & Turkuaz Kuzey Işıkları</span>
+                </div>
+              </button>
+              <button class="theme-card" data-theme="emerald">
+                <div class="theme-preview" style="background:linear-gradient(135deg,#07120e 30%,#10b981 80%,#84cc16)"></div>
+                <div class="theme-info">
+                  <strong>Zümrüt</strong>
+                  <span>Minecraft Yeşili & Orman</span>
+                </div>
+              </button>
+              <button class="theme-card" data-theme="nether">
+                <div class="theme-preview" style="background:linear-gradient(135deg,#14080a 30%,#ff4d4d 80%,#ff9f1c)"></div>
+                <div class="theme-info">
+                  <strong>Nether</strong>
+                  <span>Lav Kızılı & Magma Turuncusu</span>
+                </div>
+              </button>
+              <button class="theme-card" data-theme="cyber">
+                <div class="theme-preview" style="background:linear-gradient(135deg,#090614 30%,#ff2a85 80%,#00f0ff)"></div>
+                <div class="theme-info">
+                  <strong>Cyberpunk</strong>
+                  <span>Neon Pembe & Elektrik Mavisi</span>
+                </div>
+              </button>
+              <button class="theme-card" data-theme="frost">
+                <div class="theme-preview" style="background:linear-gradient(135deg,#071018 30%,#38bdf8 80%,#818cf8)"></div>
+                <div class="theme-info">
+                  <strong>Buzul</strong>
+                  <span>Soğuk Safir & Kutup Mavisi</span>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <div class="card glass wide">
+            <div class="card-head">
+              <div>
+                <h3>Arayüz Düzeni (Layout)</h3>
+                <small class="hint">Ana sayfanın ve menülerin yerleşim tarzını seç</small>
+              </div>
+              <span class="badge" id="activeLayoutBadge">Modern</span>
+            </div>
+            <div class="layout-grid" id="layoutGrid">
+              <button class="layout-card active" data-layout="modern">
+                <div class="layout-sketch sketch-modern">
+                  <div class="sk-side"></div>
+                  <div class="sk-body">
+                    <div class="sk-hero"></div>
+                    <div class="sk-bar"></div>
+                  </div>
+                </div>
+                <strong>Modern Kartlar</strong>
+                <span>Sol menü, geniş karşılama alanı ve bilgi kartları</span>
+              </button>
+
+              <button class="layout-card" data-layout="compact">
+                <div class="layout-sketch sketch-compact">
+                  <div class="sk-body">
+                    <div class="sk-center-box"></div>
+                    <div class="sk-dock"></div>
+                  </div>
+                </div>
+                <strong>Sinematik Alt Bar</strong>
+                <span>Tam ekran odaklı, alt kontrol barlı esports tarzı</span>
+              </button>
+
+              <button class="layout-card" data-layout="minimal">
+                <div class="layout-sketch sketch-minimal">
+                  <div class="sk-side"></div>
+                  <div class="sk-body">
+                    <div class="sk-focus"></div>
+                  </div>
+                </div>
+                <strong>Minimalist Odak</strong>
+                <span>Ortalanmış tek kart, sade ve dikkat dağıtmayan görünüm</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="card glass">
+            <div class="card-head"><h3>Animasyonlar</h3></div>
+            <div class="toggle-row">
+              <div>
+                <div class="toggle-title">Arayüz ve arka plan animasyonları</div>
+                <small class="hint">Yüzen ışıklar, parçacıklar ve geçiş efektleri</small>
+              </div>
+              <label class="switch"><input type="checkbox" id="animationsEnabled" checked /><span></span></label>
+            </div>
+          </div>
+
+          <div class="card glass">
+            <div class="card-head">
+              <h3>Açılış Animasyonu</h3>
+              <button class="ghost-btn" id="btnReplaySplash">Şimdi Önizle</button>
+            </div>
+            <div class="toggle-row">
+              <div>
+                <div class="toggle-title">Başlangıçta Lumora introsunu göster</div>
+                <small class="hint">Launcher açılırken sinematik logo animasyonu oynatılır</small>
+              </div>
+              <label class="switch"><input type="checkbox" id="splashEnabled" checked /><span></span></label>
+            </div>
+          </div>
+        </div>
+
         <div class="save-bar">
           <span class="saved" id="savedMsg">✓ Kaydedildi</span>
         </div>
@@ -766,7 +801,7 @@
                 <div>
                   <div class="update-ver-line">
                     <h3>Lumora Launcher</h3>
-                    <span class="badge" id="currentVerText">v1.6.0-beta</span>
+                    <span class="badge" id="currentVerText">v1.6.1-beta</span>
                     <span class="verified-pill" id="releaseChannelPill">✓ Resmi Sürüm</span>
                   </div>
                   <p class="sub-sm" id="updateStatusTitle">Güncellemeler resmi GitHub sunucusu üzerinden otomatik denetlenir.</p>
@@ -975,6 +1010,26 @@
         <button class="play-btn sm-btn hidden" id="btnPopupInstall">
           <span class="play-label" id="lblPopupInstall">🚀 YENİDEN BAŞLAT & KUR</span>
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Haber Okuyucu Modalı -->
+  <div class="modal-backdrop hidden" id="newsReaderModal">
+    <div class="modal-card modal-wide glass">
+      <div class="modal-head update-popup-head">
+        <div>
+          <span class="badge" id="newsModalBadge">RELEASE</span>
+          <h3 id="newsModalTitle">Minecraft Update</h3>
+        </div>
+        <button class="icon-btn" id="btnNewsModalClose" title="Kapat">✕</button>
+      </div>
+      <div class="news-modal-img-wrap" id="newsModalImgWrap">
+        <img id="newsModalImg" src="" alt="" />
+      </div>
+      <pre class="news-modal-body" id="newsModalBody"></pre>
+      <div class="modal-actions update-popup-actions">
+        <button class="play-btn sm-btn" id="btnNewsModalOk"><span class="play-label">TAMAM</span></button>
       </div>
     </div>
   </div>

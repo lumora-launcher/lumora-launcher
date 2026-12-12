@@ -126,20 +126,42 @@ function getActiveInstance() {
   return instances.find((x) => x.id === activeInstanceId) || instances[0] || null;
 }
 
+function setSettingsSubTab(tab) {
+  const target = tab === 'appearance' ? 'appearance' : 'general';
+  document.querySelectorAll('#settingsTabs .sub-tab').forEach((b) => {
+    b.classList.toggle('active', b.dataset.stab === target);
+  });
+  if ($('settingsTabGeneral')) $('settingsTabGeneral').classList.toggle('hidden', target !== 'general');
+  if ($('settingsTabAppearance')) $('settingsTabAppearance').classList.toggle('hidden', target !== 'appearance');
+}
+
+document.querySelectorAll('#settingsTabs .sub-tab').forEach((b) => {
+  b.onclick = () => setSettingsSubTab(b.dataset.stab);
+});
+
 function navigateTo(page) {
+  let targetPage = page;
+  if (page === 'appearance') {
+    targetPage = 'settings';
+    setSettingsSubTab('appearance');
+  } else if (page === 'settings') {
+    setSettingsSubTab('general');
+  }
   document.querySelectorAll('.nav-btn[data-page]').forEach((b) => {
-    b.classList.toggle('active', b.dataset.page === page);
+    b.classList.toggle('active', b.dataset.page === targetPage);
   });
   document.querySelectorAll('.page').forEach((p) => {
-    p.classList.toggle('active', p.id === `page-${page}`);
+    p.classList.toggle('active', p.id === `page-${targetPage}`);
   });
-  if (page === 'instances') {
+  if (targetPage === 'instances') {
     refreshInstances();
-  } else if (page === 'modrinth') {
+  } else if (targetPage === 'modrinth') {
     updateModrinthFilterBadge();
     if (!$('modrinthResults').children.length) runModrinthSearch(false);
-  } else if (page === 'servers') {
+  } else if (targetPage === 'servers') {
     refreshServers();
+  } else if (targetPage === 'news') {
+    loadMinecraftNews(false);
   }
 }
 
@@ -796,7 +818,6 @@ async function refreshInstances() {
   renderInstanceCards();
   await renderActiveInstanceDetails();
   await onActiveInstanceChanged();
-  syncHomeMenuPackUI();
   refreshHomeBento();
 }
 
@@ -842,7 +863,6 @@ async function selectActiveInstance(id) {
   renderInstanceCards();
   await renderActiveInstanceDetails();
   await onActiveInstanceChanged();
-  syncHomeMenuPackUI();
   refreshHomeBento();
 }
 
@@ -2640,50 +2660,91 @@ $('btnAddServer').onclick = async () => {
   refreshServers();
 };
 
-// ---------------- Bento Hızlı Erişim & Lumora Oyun İçi Menü Teması (v1.6.0-beta) ----------------
-let homeMenuPackEnabled = false;
-let homeClientUiActive = false;
+// ---------------- Bento Hızlı Erişim & Minecraft Haber Akışı (v1.6.1-beta) ----------------
+let cachedNewsItems = [];
 
-async function syncHomeMenuPackUI() {
-  const btn = $('btnHomeMenuPack');
-  const lbl = $('homeMenuPackLabel');
-  if (!btn || !lbl) return;
-  try {
-    const res = await window.api.getMenuPackStatus(activeInstanceId);
-    homeMenuPackEnabled = Boolean(res && res.enabled);
-    homeClientUiActive = Boolean(res && res.clientUiActive);
-  } catch {
-    homeMenuPackEnabled = false;
-    homeClientUiActive = false;
+function openNewsReaderModal(item) {
+  if (!item) return;
+  $('newsModalBadge').textContent = `${String(item.type || 'release').toUpperCase()}${item.version ? ' · ' + item.version : ''}`;
+  $('newsModalTitle').textContent = item.title || '';
+  if (item.imageUrl) {
+    $('newsModalImgWrap').classList.remove('hidden');
+    $('newsModalImg').src = item.imageUrl;
+  } else {
+    $('newsModalImgWrap').classList.add('hidden');
   }
-  btn.classList.toggle('active', homeMenuPackEnabled);
-  lbl.textContent = i18nT(homeClientUiActive ? 'mp_on_client' : homeMenuPackEnabled ? 'mp_on' : 'mp_off');
+  $('newsModalBody').textContent = item.body || item.summary || '';
+  $('newsReaderModal').classList.remove('hidden');
 }
 
-if ($('btnHomeMenuPack')) {
-  $('btnHomeMenuPack').onclick = async () => {
-    const btn = $('btnHomeMenuPack');
-    const lbl = $('homeMenuPackLabel');
-    btn.disabled = true;
-    const nextState = !homeMenuPackEnabled;
-    if (nextState && lbl) lbl.textContent = i18nT('mp_installing');
-    const res = await window.api.toggleMenuPack(activeInstanceId, nextState);
-    btn.disabled = false;
-    if (!res || !res.ok) {
-      if (lbl) lbl.textContent = i18nT(homeMenuPackEnabled ? 'mp_on' : 'mp_off');
-      return toast((res && res.error) || 'Menu pack error', true);
-    }
-    homeMenuPackEnabled = !!res.enabled;
-    homeClientUiActive = !!res.clientUiActive;
-    btn.classList.toggle('active', homeMenuPackEnabled);
-    if (lbl) lbl.textContent = i18nT(homeClientUiActive ? 'mp_on_client' : homeMenuPackEnabled ? 'mp_on' : 'mp_off');
-    if (homeClientUiActive) {
-      await refreshInstances();
-      toast(i18nT('mp_toast_client_on'));
+$('btnNewsModalClose').onclick = () => $('newsReaderModal').classList.add('hidden');
+$('btnNewsModalOk').onclick = () => $('newsReaderModal').classList.add('hidden');
+$('newsReaderModal').addEventListener('click', (e) => {
+  if (e.target === $('newsReaderModal')) $('newsReaderModal').classList.add('hidden');
+});
+
+async function loadMinecraftNews(force = false) {
+  const grid = $('newsGrid');
+  const homeRow = $('homeNewsRow');
+  if (!cachedNewsItems.length && grid) {
+    grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">...</div>`;
+  }
+  const res = await window.api.fetchMinecraftNews(force);
+  const items = (res && res.items) || [];
+  cachedNewsItems = items;
+
+  if (homeRow) {
+    homeRow.innerHTML = '';
+    if (!items.length) {
+      homeRow.innerHTML = `<div class="bento-empty">—</div>`;
     } else {
-      toast(i18nT(homeMenuPackEnabled ? 'mp_toast_on' : 'mp_toast_off'));
+      for (const item of items.slice(0, 2)) {
+        const el = document.createElement('div');
+        el.className = 'home-news-item';
+        el.innerHTML = `
+          ${item.imageUrl ? `<img class="home-news-thumb" src="${item.imageUrl}" alt="" />` : `<div class="home-news-thumb"></div>`}
+          <div class="home-news-meta">
+            <strong></strong>
+            <small></small>
+          </div>
+        `;
+        el.querySelector('strong').textContent = item.title;
+        el.querySelector('small').textContent = `${item.version || item.type} · ${String(item.summary || '').slice(0, 56)}`;
+        el.onclick = () => openNewsReaderModal(item);
+        homeRow.appendChild(el);
+      }
     }
-  };
+  }
+
+  if (grid) {
+    grid.innerHTML = '';
+    if (!items.length) {
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${(res && res.error) || 'No news available'}</div>`;
+      return;
+    }
+    for (const item of items) {
+      const card = document.createElement('div');
+      card.className = 'news-card';
+      card.innerHTML = `
+        ${item.imageUrl ? `<img class="news-card-img" src="${item.imageUrl}" alt="" loading="lazy" />` : `<div class="news-card-img"></div>`}
+        <div class="news-card-body">
+          <span class="news-card-tag${item.type === 'snapshot' ? ' snapshot' : ''}">${item.type || 'release'}</span>
+          <strong></strong>
+          <p></p>
+        </div>
+      `;
+      card.querySelector('strong').textContent = item.title;
+      card.querySelector('p').textContent = item.summary || '';
+      card.onclick = () => openNewsReaderModal(item);
+      grid.appendChild(card);
+    }
+  }
+}
+
+$('btnRefreshNews').onclick = () => loadMinecraftNews(true);
+
+if ($('autoLumoraClientUi')) {
+  $('autoLumoraClientUi').addEventListener('change', (e) => persist({ autoLumoraClientUi: e.target.checked }));
 }
 
 document.querySelectorAll('[data-goto-link]').forEach((btn) => {
@@ -3063,7 +3124,6 @@ function applyActiveLanguage(lang) {
     renderInstanceCards();
     renderActiveInstanceDetails();
     updateModrinthFilterBadge();
-    syncHomeMenuPackUI();
     refreshHomeBento();
   }
   if (lastModrinthHits && lastModrinthHits.length) {
@@ -3115,6 +3175,7 @@ $('titlebarLangSelect').addEventListener('change', (e) => {
   applyLayout(settings.layoutStyle || 'modern');
   $('animationsEnabled').checked = settings.animationsEnabled !== false;
   $('splashEnabled').checked = settings.splashEnabled !== false;
+  if ($('autoLumoraClientUi')) $('autoLumoraClientUi').checked = settings.autoLumoraClientUi !== false;
   applyAnimations(settings.animationsEnabled !== false);
   playSplashIntro(false);
 
@@ -3153,6 +3214,7 @@ $('titlebarLangSelect').addEventListener('change', (e) => {
   checkNetworkStatus();
 
   await Promise.all([scanJava(), loadVersions(), refreshInstances(), refreshAccountsUI()]);
+  loadMinecraftNews(false);
 
   if (settings.autoUpdateCheck !== false) {
     window.api.checkForUpdates().catch(() => {});

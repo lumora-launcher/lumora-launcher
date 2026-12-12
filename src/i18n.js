@@ -2131,7 +2131,104 @@
   for (const [k, obj] of Object.entries(V150_TRANSLATIONS)) {
     if (EXTRA_TRANSLATIONS[k]) Object.assign(EXTRA_TRANSLATIONS[k], obj);
   }
+  const V161_TRANSLATIONS = {
+    tr: {
+      nav_news: 'Haberler',
+      news_page_title: 'Minecraft Haberleri & Yama Notları',
+      news_page_sub: 'Resmi Mojang Java Edition güncellemeleri ve yama notları anlık olarak listelenir.',
+      news_refresh: '🔄 Yenile',
+      home_news_title: '📰 Minecraft Haberleri & Yama Notları',
+      set_tab_general: '⚙️ Oyun & Sistem',
+      set_tab_appearance: '🎨 Görünüm & Client UI',
+      set_client_ui_title: '✨ Oyun İçi Lumora Client UI & Özel Açılış Ekranı',
+      set_client_ui_sub: 'Tek tek profil seçmeden tüm profillerde oyun başlarken otomatik uygulanır',
+      set_client_ui_toggle: 'Oyun İçi Lumora Client UI & Koyu Açılış Ekranı',
+      set_client_ui_hint: 'Modlu profillerde karanlık Aurora yükleme ekranı (Mojang kırmızı ekranı yerine), LabyMod tarzı sol cam menü + 3D oyuncu ve 360° Aurora panoramayı otomatik uygular'
+    },
+    en: {
+      nav_news: 'News',
+      news_page_title: 'Minecraft News & Patch Notes',
+      news_page_sub: 'Official Mojang Java Edition updates and patch notes loaded live.',
+      news_refresh: '🔄 Refresh',
+      home_news_title: '📰 Minecraft News & Patch Notes',
+      set_tab_general: '⚙️ Game & System',
+      set_tab_appearance: '🎨 Appearance & Client UI',
+      set_client_ui_title: '✨ Lumora In-Game Client UI & Dark Loading Screen',
+      set_client_ui_sub: 'Automatically applied across all profiles on launch without extra clicks',
+      set_client_ui_toggle: 'Auto-Enable Lumora Client UI & Dark Loading Screen',
+      set_client_ui_hint: 'Automatically enables dark Aurora loading screen (replaces Mojang red screen), LabyMod-style glass sidebar + 3D player, and 360° Aurora panorama on modded profiles'
+    },
+    de: {
+      nav_news: 'Neuigkeiten',
+      news_page_title: 'Minecraft News & Patchnotes',
+      news_page_sub: 'Offizielle Mojang Java Edition Updates und Patchnotes live geladen.',
+      news_refresh: '🔄 Aktualisieren',
+      home_news_title: '📰 Minecraft News & Patchnotes',
+      set_tab_general: '⚙️ Spiel & System',
+      set_tab_appearance: '🎨 Aussehen & Client UI',
+      set_client_ui_title: '✨ Lumora Spielmenü & Dunkler Ladebildschirm',
+      set_client_ui_sub: 'Wird beim Spielstart automatisch für alle Profile angewendet',
+      set_client_ui_toggle: 'Lumora Client UI & Dunklen Ladebildschirm aktivieren',
+      set_client_ui_hint: 'Aktiviert automatisch das dunkle Aurora-Lademenü, die LabyMod-ähnliche Seitenleiste + 3D-Spieler und das 360° Aurora-Panorama'
+    },
+    es: {
+      nav_news: 'Noticias',
+      news_page_title: 'Noticias y Notas de Minecraft',
+      news_page_sub: 'Actualizaciones oficiales de Mojang Java Edition en tiempo real.',
+      news_refresh: '🔄 Actualizar',
+      home_news_title: '📰 Noticias y Notas de Minecraft',
+      set_tab_general: '⚙️ Juego y Sistema',
+      set_tab_appearance: '🎨 Apariencia & Client UI',
+      set_client_ui_title: '✨ Lumora Client UI y Pantalla de Carga Oscura',
+      set_client_ui_sub: 'Se aplica automáticamente en todos los perfiles al iniciar el juego',
+      set_client_ui_toggle: 'Activar Lumora Client UI y Pantalla de Carga Oscura',
+      set_client_ui_hint: 'Activa pantalla de carga Aurora oscura, menú lateral estilo LabyMod + jugador 3D y panorama 360° automáticamente'
+    },
+    ru: {
+      nav_news: 'Новости',
+      news_page_title: 'Новости и патчноуты Minecraft',
+      news_page_sub: 'Официальные обновления Mojang Java Edition в реальном времени.',
+      news_refresh: '🔄 Обновить',
+      home_news_title: '📰 Новости Minecraft',
+      set_tab_general: '⚙️ Игра и Система',
+      set_tab_appearance: '🎨 Внешний вид & UI',
+      set_client_ui_title: '✨ Lumora Client UI и тёмный экран загрузки',
+      set_client_ui_sub: 'Применяется автоматически при запуске игры во всех профилях',
+      set_client_ui_toggle: 'Включить Lumora Client UI и тёмную загрузку',
+      set_client_ui_hint: 'Автоматически включает тёмный экран загрузки Aurora, боковое меню в стиле LabyMod + 3D игрока и панораму 360°'
+    },
+    fr: {
+      nav_news: 'Actualités',
+      news_page_title: 'Actualités & Notes de version',
+      news_page_sub: 'Mises à jour officielles Mojang Java Edition en direct.',
+      news_refresh: '🔄 Actualiser',
+      home_news_title: '📰 Actualités Minecraft',
+      set_tab_general: '⚙️ Jeu & Système',
+      set_tab_appearance: '🎨 Apparence & Client UI',
+      set_client_ui_title: '✨ Lumora Client UI & Écran de chargement sombre',
+      set_client_ui_sub: 'Appliqué automatiquement au lancement sur tous vos profils',
+      set_client_ui_toggle: 'Activer Lumora Client UI & chargement sombre',
+      set_client_ui_hint: 'Active automatiquement l\'écran de chargement Aurora sombre, le menu latéral LabyMod + joueur 3D et le panorama 360°'
+    },
+    pt: {
+      nav_news: 'Notícias',
+      news_page_title: 'Notícias & Notas do Minecraft',
+      news_page_sub: 'Atualizações oficiais da Mojang Java Edition carregadas ao vivo.',
+      news_refresh: '🔄 Atualizar',
+      home_news_title: '📰 Notícias & Notas do Minecraft',
+      set_tab_general: '⚙️ Jogo e Sistema',
+      set_tab_appearance: '🎨 Aparência & Client UI',
+      set_client_ui_title: '✨ Lumora Client UI & Tela de Carregamento Escura',
+      set_client_ui_sub: 'Aplicado automaticamente ao iniciar o jogo em todos os perfis',
+      set_client_ui_toggle: 'Ativar Lumora Client UI & Tela Escura',
+      set_client_ui_hint: 'Ativa automaticamente tela de carregamento Aurora escura, menu lateral estilo LabyMod + jogador 3D e panorama 360°'
+    }
+  };
+
   for (const [k, obj] of Object.entries(V160_TRANSLATIONS)) {
+    if (EXTRA_TRANSLATIONS[k]) Object.assign(EXTRA_TRANSLATIONS[k], obj);
+  }
+  for (const [k, obj] of Object.entries(V161_TRANSLATIONS)) {
     if (EXTRA_TRANSLATIONS[k]) Object.assign(EXTRA_TRANSLATIONS[k], obj);
   }
 
@@ -2202,7 +2299,7 @@
     setText('.nav-btn[data-page="instances"] span', d.nav_instances);
     setText('.nav-btn[data-page="modrinth"] span', d.nav_modrinth);
     setText('.nav-btn[data-page="servers"] span', d.nav_servers);
-    setText('.nav-btn[data-page="appearance"] span', d.nav_appearance);
+    setText('.nav-btn[data-page="news"] span', d.nav_news);
     setText('.nav-btn[data-page="settings"] span', d.nav_settings);
     setText('.nav-btn[data-page="updates"] span:last-child', d.nav_updates);
     setText('.nav-btn[data-page="console"] span', d.nav_console);
@@ -2287,27 +2384,38 @@
     setPlaceholder('#newServerAddress', d.srv_addr_ph);
     setText('#btnAddServer .play-label', d.srv_add_btn);
 
-    // Görünüm
-    setText('#page-appearance .page-title', d.app_page_title);
-    const appCards = document.querySelectorAll('#page-appearance .card-head h3');
-    if (appCards[0]) appCards[0].textContent = d.app_themes_title;
-    if (appCards[1]) appCards[1].textContent = d.app_layouts_title;
-    if (appCards[2]) appCards[2].textContent = d.app_anim_title;
-    if (appCards[3]) appCards[3].textContent = d.app_splash_title;
-    const appHints = document.querySelectorAll('#page-appearance .card-head small');
-    if (appHints[0]) appHints[0].textContent = d.app_themes_sub;
-    if (appHints[1]) appHints[1].textContent = d.app_layouts_sub;
-    const appToggles = document.querySelectorAll('#page-appearance .toggle-row .toggle-title');
-    if (appToggles[0]) appToggles[0].textContent = d.app_anim_toggle;
-    if (appToggles[1]) appToggles[1].textContent = d.app_splash_toggle;
-    const appTHints = document.querySelectorAll('#page-appearance .toggle-row .hint');
-    if (appTHints[0]) appTHints[0].textContent = d.app_anim_hint;
-    if (appTHints[1]) appTHints[1].textContent = d.app_splash_hint;
+    // Haberler & Ayarlar içi Görünüm
+    setText('#newsPageTitle', d.news_page_title);
+    setText('#newsPageSub', d.news_page_sub);
+    setText('#btnRefreshNews', d.news_refresh);
+    setText('#homeNewsTitle', d.home_news_title);
+    setText('#homeNewsAll', d.bento_all);
+    setText('#tabBtnSetGeneral', d.set_tab_general);
+    setText('#tabBtnSetAppearance', d.set_tab_appearance);
+    setText('#clientUiCardTitle', d.set_client_ui_title);
+    setText('#clientUiCardSub', d.set_client_ui_sub);
+    setText('#autoClientUiTitle', d.set_client_ui_toggle);
+    setText('#autoClientUiHint', d.set_client_ui_hint);
+
+    const appCards = document.querySelectorAll('#settingsTabAppearance .card-head h3');
+    if (appCards[1]) appCards[1].textContent = d.app_themes_title;
+    if (appCards[2]) appCards[2].textContent = d.app_layouts_title;
+    if (appCards[3]) appCards[3].textContent = d.app_anim_title;
+    if (appCards[4]) appCards[4].textContent = d.app_splash_title;
+    const appHints = document.querySelectorAll('#settingsTabAppearance .card-head small');
+    if (appHints[1]) appHints[1].textContent = d.app_themes_sub;
+    if (appHints[2]) appHints[2].textContent = d.app_layouts_sub;
+    const appToggles = document.querySelectorAll('#settingsTabAppearance .toggle-row .toggle-title');
+    if (appToggles[1]) appToggles[1].textContent = d.app_anim_toggle;
+    if (appToggles[2]) appToggles[2].textContent = d.app_splash_toggle;
+    const appTHints = document.querySelectorAll('#settingsTabAppearance .toggle-row .hint');
+    if (appTHints[1]) appTHints[1].textContent = d.app_anim_hint;
+    if (appTHints[2]) appTHints[2].textContent = d.app_splash_hint;
     setText('#btnReplaySplash', d.app_replay_splash);
 
-    // Ayarlar
+    // Ayarlar (Oyun & Sistem)
     setText('#page-settings .page-title', d.set_page_title);
-    const setCards = document.querySelectorAll('#page-settings .card-head h3');
+    const setCards = document.querySelectorAll('#settingsTabGeneral .card-head h3');
     if (setCards[0]) setCards[0].textContent = d.set_ram;
     if (setCards[1]) setCards[1].textContent = d.set_java;
     if (setCards[2]) setCards[2].textContent = d.set_screen;
@@ -2317,14 +2425,14 @@
     setText('#javaSettingHint', d.set_java_auto_hint);
     setText('#btnScanJava', d.set_scan_java);
     setText('#btnPickJava', d.set_pick_java);
-    const setToggles = document.querySelectorAll('#page-settings .toggle-row .toggle-title');
+    const setToggles = document.querySelectorAll('#settingsTabGeneral .toggle-row .toggle-title');
     if (setToggles[0]) setToggles[0].textContent = d.set_fullscreen;
     if (setToggles[1]) setToggles[1].textContent = d.set_discord;
     if (setToggles[2]) setToggles[2].textContent = d.set_tray;
     if (setToggles[3]) setToggles[3].textContent = d.set_ram_saver;
     if (setToggles[4]) setToggles[4].textContent = d.set_close_launch;
     if (setToggles[5]) setToggles[5].textContent = d.set_snapshots;
-    const setTHints = document.querySelectorAll('#page-settings .toggle-row .hint');
+    const setTHints = document.querySelectorAll('#settingsTabGeneral .toggle-row .hint');
     if (setTHints[0]) setTHints[0].textContent = d.set_fullscreen_hint;
     if (setTHints[1]) setTHints[1].textContent = d.set_discord_hint;
     if (setTHints[2]) setTHints[2].textContent = d.set_tray_hint;
