@@ -2273,7 +2273,11 @@ function selectedJava() {
 }
 
 function bestJavaFor(major) {
-  return javaList.find((j) => j.major === major) || javaList.find((j) => j.major >= major) || null;
+  const exact = javaList.find((j) => j.major === major);
+  if (exact) return exact;
+  // Java 8 / 17 / 21 isteyen sürümlerde otomatik olarak Java 25+'a atlama (NeoForge/Forge modları kırılabilir)
+  if (major <= 21) return null;
+  return javaList.find((j) => j.major >= major) || null;
 }
 
 function checkJavaCompat() {

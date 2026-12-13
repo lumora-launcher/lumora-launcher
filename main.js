@@ -809,6 +809,35 @@ async function fetchModrinthSearchRaw({ query, facets, offset, limit, sort }) {
   return res.json();
 }
 
+function scoreModrinthHit(hit, queryRaw) {
+  const q = String(queryRaw || '').toLowerCase().trim();
+  if (!q) return hit.compat === 'exact' ? 100 : 0;
+  const qSlug = q.replace(/\s+/g, '-');
+  const qWords = q.split(/\s+/).filter((w) => w.length >= 2);
+  const title = String(hit.title || '').toLowerCase().trim();
+  const slug = String(hit.slug || '').toLowerCase().trim();
+
+  let score = 0;
+  if (title === q || slug === q || slug === qSlug) {
+    score += 1200;
+  } else if (title.startsWith(q) || slug.startsWith(qSlug)) {
+    score += 800;
+  } else {
+    const wordSafe = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(`(^|[^a-z0-9])${wordSafe}([^a-z0-9]|$)`).test(title)) {
+      score += 520;
+    } else if (title.includes(q) || slug.includes(qSlug)) {
+      score += 340;
+    } else if (qWords.length > 0 && qWords.every((w) => title.includes(w) || slug.includes(w))) {
+      score += 220;
+    }
+  }
+
+  if (hit.compat === 'exact') score += 180;
+  score += Math.min(150, Math.log10(Math.max(1, Number(hit.downloads) || 1) + 1) * 19);
+  return score;
+}
+
 ipcMain.handle('modrinth:search', async (_e, { query, projectType, mcVersion, loader, category = '', offset = 0, limit = 48, sort = 'downloads', strictOnly = false }) => {
   const pType = projectType || 'mod';
   let cleanQuery = String(query || '').trim();
@@ -854,13 +883,14 @@ ipcMain.handle('modrinth:search', async (_e, { query, projectType, mcVersion, lo
   const effectiveSort = cleanQuery && sort === 'downloads' ? 'relevance' : (sort || 'downloads');
   const loaderFacet = pType === 'mod' ? getLoaderFacetList(loader) : null;
   const loaderSlugs = loaderFacet ? loaderFacet.map((f) => f.replace('categories:', '')) : null;
+  const shouldScoreRank = Boolean(cleanQuery) && sort !== 'newest' && sort !== 'updated';
 
   const strictFacets = [[`project_type:${pType}`]];
   if (mcVersion) strictFacets.push([`versions:${mcVersion}`]);
   if (loaderFacet) strictFacets.push(loaderFacet);
   if (category) strictFacets.push([`categories:${category}`]);
 
-  // Kullanıcı arama metni yazdıysa: uyumlu sonuçlar + geniş relevance sonuçlarını paralel getir (mod asla kaybolmaz)
+  // Kullanıcı arama metni yazdıysa: uyumlu sonuçlar + geniş relevance sonuçlarını paralel getir ve başlık/uyumluluğa göre sırala
   if (cleanQuery && !strictOnly && offset === 0) {
     const broadFacets = [[`project_type:${pType}`]];
     const [strictRes, broadRes] = await Promise.all([
@@ -906,6 +936,10 @@ ipcMain.handle('modrinth:search', async (_e, { query, projectType, mcVersion, lo
       const compat = exactIds.has(h.project_id) || (hasVer && hasLoader) ? 'exact' : 'other';
       if (compat === 'other') appendedOther = true;
       merged.push({ ...h, compat });
+    }
+
+    if (shouldScoreRank) {
+      merged.sort((a, b) => scoreModrinthHit(b, cleanQuery) - scoreModrinthHit(a, cleanQuery));
     }
 
     return {
@@ -956,6 +990,10 @@ ipcMain.handle('modrinth:search', async (_e, { query, projectType, mcVersion, lo
         total_hits: Math.max((result.total_hits || 0) + 1, hits.length + 1)
       };
     }
+  }
+
+  if (shouldScoreRank && !offset && Array.isArray(result.hits)) {
+    result.hits.sort((a, b) => scoreModrinthHit(b, cleanQuery) - scoreModrinthHit(a, cleanQuery));
   }
 
   return result;
@@ -2421,6 +2459,99 @@ async function prepareNeoForgeProfile(mcVersion, gameDir, javaExe, preferredLoad
   return customId;
 }
 
+function matchesProfileJvmRule(rules) {
+  if (!Array.isArray(rules) || rules.length === 0) return true;
+  const osName = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'osx' : 'linux';
+  const osArch = process.arch === 'arm64' ? 'arm64' : process.arch === 'ia32' ? 'x86' : 'x86_64';
+  let allow = false;
+  for (const r of rules) {
+    if (!r || typeof r !== 'object') continue;
+    let match = true;
+    if (r.os) {
+      if (r.os.name && r.os.name !== osName) match = false;
+      if (r.os.arch && !new RegExp(r.os.arch, 'i').test(osArch)) match = false;
+    }
+    if (r.features) {
+      // İsteğe bağlı pencere/demo özellik kurallarını varsayılan false kabul et
+      match = false;
+    }
+    if (match) allow = r.action === 'allow';
+  }
+  return allow;
+}
+
+function extractCustomProfileJvmArgs(customId, mcVersion, gameDir) {
+  if (!customId) return [];
+  const jsonPath = path.join(gameDir, 'versions', customId, `${customId}.json`);
+  if (!fs.existsSync(jsonPath)) return [];
+
+  let vjson = null;
+  try {
+    vjson = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
+  } catch {
+    return [];
+  }
+  const rawJvm = vjson && vjson.arguments && Array.isArray(vjson.arguments.jvm) ? vjson.arguments.jvm : [];
+  if (!rawJvm.length) return [];
+
+  const libsDir = path.join(gameDir, 'libraries');
+  const nativesDir = path.join(gameDir, 'natives', mcVersion);
+  const sub = (str) =>
+    String(str)
+      .replace(/\$\{library_directory\}/g, libsDir)
+      .replace(/\$\{classpath_separator\}/g, path.delimiter)
+      .replace(/\$\{version_name\}/g, mcVersion)
+      .replace(/\$\{natives_directory\}/g, nativesDir);
+
+  const rawExpanded = [];
+  for (const entry of rawJvm) {
+    if (typeof entry === 'string') {
+      rawExpanded.push(sub(entry));
+    } else if (entry && typeof entry === 'object' && matchesProfileJvmRule(entry.rules)) {
+      const vals = Array.isArray(entry.value) ? entry.value : entry.value ? [entry.value] : [];
+      for (const v of vals) {
+        if (typeof v === 'string') rawExpanded.push(sub(v));
+      }
+    }
+  }
+
+  // Modül yolundaki JAR'ları normalize et ve adlarını BootstrapLauncher -DignoreList'e ekle
+  const modulePathJars = [];
+  const finalArgs = [];
+  for (let i = 0; i < rawExpanded.length; i++) {
+    const arg = rawExpanded[i];
+    if ((arg === '-p' || arg === '--module-path') && i + 1 < rawExpanded.length) {
+      const normalized = rawExpanded[i + 1]
+        .split(path.delimiter)
+        .filter(Boolean)
+        .map((p) => {
+          const np = path.normalize(p);
+          modulePathJars.push(path.basename(np));
+          return np;
+        })
+        .join(path.delimiter);
+      finalArgs.push(arg, normalized);
+      i++;
+      continue;
+    }
+    if (arg.startsWith('-Dclasspath=')) continue;
+    finalArgs.push(arg);
+  }
+
+  const ignoreIdx = finalArgs.findIndex((a) => a.startsWith('-DignoreList='));
+  if (ignoreIdx !== -1) {
+    const existing = finalArgs[ignoreIdx]
+      .slice('-DignoreList='.length)
+      .split(',')
+      .map((x) => x.trim())
+      .filter(Boolean);
+    const merged = Array.from(new Set([...existing, `${mcVersion}.jar`, `${customId}.jar`, ...modulePathJars]));
+    finalArgs[ignoreIdx] = `-DignoreList=${merged.join(',')}`;
+  }
+
+  return finalArgs;
+}
+
 // Ana (Vanilla) sürüm dosyalarını denetle ve eksikse indir (Fabric/Forge/OptiFine ön koşulu)
 async function ensureBaseVanillaVersion(mcVersion, gameDir) {
   const vDir = path.join(gameDir, 'versions', mcVersion);
@@ -3411,6 +3542,20 @@ ipcMain.handle('game:launch', async (_e, s) => {
       forgeInstallerPath = await prepareForgeInstaller(mcVersion, mergedSettings.gameDir);
     }
 
+    const profileJvmArgs = versionConfig.custom
+      ? extractCustomProfileJvmArgs(versionConfig.custom, mcVersion, mergedSettings.gameDir)
+      : [];
+    if (profileJvmArgs.length > 0) {
+      send('game:log', {
+        level: 'debug',
+        msg: `[Lumora]: Profil JVM argümanları yüklendi (${profileJvmArgs.length} arg)`
+      });
+    }
+    const userCustomArgs = (mergedSettings.jvmArgs || '')
+      .split(' ')
+      .map((a) => a.trim())
+      .filter(Boolean);
+
     const opts = {
       authorization: authPayload,
       root: mergedSettings.gameDir,
@@ -3423,7 +3568,7 @@ ipcMain.handle('game:launch', async (_e, s) => {
       window: mergedSettings.fullscreen
         ? { fullscreen: true }
         : { width: Number(mergedSettings.width) || 1280, height: Number(mergedSettings.height) || 720 },
-      customArgs: (mergedSettings.jvmArgs || '').split(' ').map((a) => a.trim()).filter(Boolean),
+      customArgs: [...profileJvmArgs, ...userCustomArgs],
       overrides
     };
     if (forgeInstallerPath) opts.forge = forgeInstallerPath;
@@ -4098,17 +4243,160 @@ ipcMain.handle('screenshots:copy', (_e, { instanceId, fileName }) => {
 });
 
 // ---------------- Oyun Öncesi Mod & Bağımlılık Doktoru ----------------
-function addNestedJarIds(entryName, installedIds) {
+function stripTomlComment(line) {
+  let inSingle = false;
+  let inDouble = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === "'" && !inDouble) inSingle = !inSingle;
+    else if (ch === '"' && !inSingle && line[i - 1] !== '\\') inDouble = !inDouble;
+    else if (ch === '#' && !inSingle && !inDouble) return line.slice(0, i);
+  }
+  return line;
+}
+
+function parseTomlKV(line) {
+  const clean = stripTomlComment(line).trim();
+  if (!clean) return null;
+  const eq = clean.indexOf('=');
+  if (eq === -1) return null;
+  const key = clean.slice(0, eq).trim();
+  let val = clean.slice(eq + 1).trim();
+  if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+    val = val.slice(1, -1);
+  }
+  return { key, val };
+}
+
+function parseForgeToml(tomlText) {
+  const modIds = [];
+  let displayName = '';
+  const requiredDeps = [];
+
+  const lines = String(tomlText || '').split(/\r?\n/);
+  let section = '';
+  let curMod = null;
+  let curDep = null;
+
+  const flushCurMod = () => {
+    if (curMod && curMod.modId) {
+      modIds.push(curMod.modId.toLowerCase());
+      if (!displayName && curMod.displayName) displayName = curMod.displayName;
+    }
+    curMod = null;
+  };
+  const flushCurDep = () => {
+    if (curDep && curDep.modId) {
+      const side = String(curDep.side || 'BOTH').toUpperCase();
+      if (side !== 'SERVER') {
+        const hasType = curDep.type !== undefined;
+        const hasMandatory = curDep.mandatory !== undefined;
+        const isReq = hasType
+          ? curDep.type.toLowerCase() === 'required'
+          : hasMandatory
+          ? curDep.mandatory === 'true'
+          : true;
+        if (isReq) {
+          requiredDeps.push({
+            modId: curDep.modId.trim(),
+            versionRange: curDep.versionRange || ''
+          });
+        }
+      }
+    }
+    curDep = null;
+  };
+
+  for (const rawLine of lines) {
+    const line = stripTomlComment(rawLine).trim();
+    if (!line) continue;
+
+    if (line.startsWith('[[')) {
+      flushCurMod();
+      flushCurDep();
+      const m = line.match(/^\[\[([^\]]+)\]\]/);
+      section = m ? m[1].trim().toLowerCase() : '';
+      if (section === 'mods') curMod = {};
+      else if (section.startsWith('dependencies.')) curDep = {};
+      continue;
+    }
+    if (line.startsWith('[')) {
+      flushCurMod();
+      flushCurDep();
+      const m = line.match(/^\[([^\]]+)\]/);
+      section = m ? m[1].trim().toLowerCase() : '';
+      continue;
+    }
+
+    const kv = parseTomlKV(line);
+    if (!kv) continue;
+    if (section === 'mods' && curMod) {
+      if (kv.key === 'modId') curMod.modId = kv.val.trim();
+      else if (kv.key === 'displayName') curMod.displayName = kv.val.trim();
+    } else if (section.startsWith('dependencies.') && curDep) {
+      curDep[kv.key] = kv.val;
+    }
+  }
+  flushCurMod();
+  flushCurDep();
+
+  return { modIds, displayName, requiredDeps };
+}
+
+function addNestedJarIds(entryName, registerIdFn) {
   const base = path.basename(entryName, '.jar').toLowerCase();
   if (!base) return;
   const clean = base.replace(/[-_](?:mc\d[\w.+]*|v?\d+\.\d+[\w.+-]*)$/i, '');
-  if (clean) installedIds.add(clean);
+  if (clean) registerIdFn(clean);
   if (clean.includes('-')) {
     const parts = clean.split('-');
     for (let i = 1; i <= parts.length; i++) {
       const prefix = parts.slice(0, i).join('-');
-      if (prefix.length >= 3) installedIds.add(prefix);
+      if (prefix.length >= 3) registerIdFn(prefix);
     }
+  }
+}
+
+function collectNestedModIdsFromZip(zip, registerIdFn, depth = 0) {
+  if (depth > 2) return;
+  // JarJar metadata.json içindeki embedded mod/artifact id'lerini de ekle
+  const jjMeta = zip.getEntry('META-INF/jarjar/metadata.json');
+  if (jjMeta) {
+    try {
+      const jjm = JSON.parse(zip.readAsText(jjMeta).replace(/^\uFEFF/, ''));
+      if (Array.isArray(jjm.jars)) {
+        for (const item of jjm.jars) {
+          const art = item && item.identifier && item.identifier.artifact;
+          if (art) registerIdFn(String(art));
+        }
+      }
+    } catch {}
+  }
+
+  for (const ze of zip.getEntries()) {
+    const en = String(ze.entryName || '').replace(/\\/g, '/');
+    if (!(en.startsWith('META-INF/jars/') || en.startsWith('META-INF/jarjar/')) || !en.endsWith('.jar')) continue;
+    addNestedJarIds(en, registerIdFn);
+    try {
+      const innerZip = new AdmZip(ze.getData());
+      const fEntry = innerZip.getEntry('fabric.mod.json') || innerZip.getEntry('quilt.mod.json');
+      if (fEntry) {
+        const fj = JSON.parse(innerZip.readAsText(fEntry).replace(/^\uFEFF/, ''));
+        const fRoot = fj.quilt_loader || fj;
+        if (fRoot.id || fj.id) registerIdFn(String(fRoot.id || fj.id));
+        if (Array.isArray(fj.provides)) {
+          for (const p of fj.provides) if (p) registerIdFn(String(p));
+        } else if (fj.provides && typeof fj.provides === 'object') {
+          for (const p of Object.keys(fj.provides)) if (p) registerIdFn(p);
+        }
+      }
+      const tEntry = innerZip.getEntry('META-INF/neoforge.mods.toml') || innerZip.getEntry('META-INF/mods.toml');
+      if (tEntry) {
+        const parsed = parseForgeToml(innerZip.readAsText(tEntry));
+        for (const mid of parsed.modIds) registerIdFn(mid);
+      }
+      collectNestedModIdsFromZip(innerZip, registerIdFn, depth + 1);
+    } catch {}
   }
 }
 
@@ -4125,17 +4413,50 @@ ipcMain.handle('mods:doctor', (_e, { instanceId }) => {
       .filter((e) => e.isFile() && /\.jar$/i.test(e.name))
       .map((e) => e.name);
 
-    const installedIds = new Set([
+    const installedIds = new Set();
+    const installedNormIds = new Set();
+    let hasFabricApi = false;
+    let hasSinytraConnector = false;
+
+    const registerInstalledId = (rawId) => {
+      const id = String(rawId || '').toLowerCase().trim();
+      if (!id) return;
+      installedIds.add(id);
+      installedNormIds.add(id.replace(/[-_]/g, ''));
+      if (
+        id === 'fabric-api' ||
+        id === 'fabric' ||
+        id === 'quilted_fabric_api' ||
+        id === 'qsl' ||
+        id === 'forgified_fabric_api' ||
+        id === 'ffapi'
+      ) {
+        hasFabricApi = true;
+      }
+      if (id === 'connector' || id === 'sinytra_connector') {
+        hasSinytraConnector = true;
+      }
+    };
+
+    for (const builtin of [
       'minecraft',
       'java',
       'fabricloader',
       'quilt_loader',
+      'quilt_base',
       'forge',
       'neoforge',
       'fml',
-      'javafml'
-    ]);
-    let hasFabricApi = false;
+      'javafml',
+      'lowcodefml',
+      'mclanguage',
+      'mixinextras',
+      'com_llamalad7_mixinextras',
+      'fabric-api-base'
+    ]) {
+      registerInstalledId(builtin);
+    }
+
     const parsedMods = [];
 
     for (const fileName of jarFiles) {
@@ -4143,101 +4464,159 @@ ipcMain.handle('mods:doctor', (_e, { instanceId }) => {
       try {
         const zip = new AdmZip(fullPath);
         const fabricEntry = zip.getEntry('fabric.mod.json') || zip.getEntry('quilt.mod.json');
-        if (fabricEntry) {
+        const tomlEntry = zip.getEntry('META-INF/neoforge.mods.toml') || zip.getEntry('META-INF/mods.toml');
+        const hasFabricDesc = Boolean(fabricEntry);
+        const hasForgeDesc = Boolean(tomlEntry);
+
+        // Hem Fabric/Quilt hem NeoForge/Forge deskriptörü varsa profil yükleyicisine göre doğru olanı oku
+        const preferForge = inst.loader === 'forge' || inst.loader === 'neoforge';
+        if (hasForgeDesc && (preferForge || !hasFabricDesc)) {
+          const parsed = parseForgeToml(zip.readAsText(tomlEntry));
+          const primaryId = parsed.modIds[0] || '';
+          const modName = parsed.displayName || primaryId || fileName;
+          for (const mid of parsed.modIds) registerInstalledId(mid);
+          if (Array.isArray(parsed.requiredDeps)) {
+            collectNestedModIdsFromZip(zip, registerInstalledId, 0);
+          }
+          parsedMods.push({
+            fileName,
+            modId: primaryId,
+            modName,
+            loaderType: 'forge',
+            hasFabricDesc,
+            hasForgeDesc,
+            forgeDeps: parsed.requiredDeps
+          });
+          continue;
+        }
+
+        if (hasFabricDesc) {
           let rawText = zip.readAsText(fabricEntry).replace(/^\uFEFF/, '');
           const json = JSON.parse(rawText);
           const root = json.quilt_loader || json;
           const id = String(root.id || json.id || '').toLowerCase().trim();
           const modName = String((root.metadata && root.metadata.name) || json.name || id || fileName);
-          if (id) {
-            installedIds.add(id);
-            if (id === 'fabric-api' || id === 'fabric' || id === 'quilted_fabric_api' || id === 'qsl') {
-              hasFabricApi = true;
-            }
-          }
+          registerInstalledId(id);
+
           if (Array.isArray(json.provides)) {
-            for (const p of json.provides) {
-              if (p) installedIds.add(String(p).toLowerCase());
-            }
+            for (const p of json.provides) registerInstalledId(p);
           } else if (json.provides && typeof json.provides === 'object') {
-            for (const p of Object.keys(json.provides)) {
-              if (p) installedIds.add(String(p).toLowerCase());
-            }
+            for (const p of Object.keys(json.provides)) registerInstalledId(p);
           }
           if (Array.isArray(json.jars)) {
             for (const j of json.jars) {
-              if (j && j.file) addNestedJarIds(j.file, installedIds);
+              if (j && j.file) addNestedJarIds(j.file, registerInstalledId);
             }
           }
-          for (const ze of zip.getEntries()) {
-            const en = String(ze.entryName || '').replace(/\\/g, '/');
-            if (en.startsWith('META-INF/jars/') && en.endsWith('.jar')) {
-              addNestedJarIds(en, installedIds);
-            }
-          }
+          collectNestedModIdsFromZip(zip, registerInstalledId, 0);
+
           const depends = root.depends || json.depends || {};
-          parsedMods.push({ fileName, modId: id, modName, loaderType: 'fabric', depends });
-          continue;
-        }
-
-        const tomlEntry = zip.getEntry('META-INF/neoforge.mods.toml') || zip.getEntry('META-INF/mods.toml');
-        if (tomlEntry) {
-          const toml = zip.readAsText(tomlEntry);
-          const topSection = toml.split(/\[\[dependencies/i)[0] || toml;
-          const modIdMatches = [...topSection.matchAll(/^\s*modId\s*=\s*"([^"]+)"/gm)].map((m) =>
-            m[1].toLowerCase().trim()
-          );
-          const nameMatch = topSection.match(/^\s*displayName\s*=\s*"([^"]+)"/m);
-          const primaryId = modIdMatches[0] || '';
-          const modName = nameMatch ? nameMatch[1] : primaryId || fileName;
-          for (const mid of modIdMatches) {
-            if (mid) installedIds.add(mid);
-          }
-
-          const forgeDeps = [];
-          const depBlocks = toml.split(/\[\[dependencies\.[^\]]+\]\]/i).slice(1);
-          for (const blk of depBlocks) {
-            const depIdMatch = blk.match(/^\s*modId\s*=\s*"([^"]+)"/m);
-            const mandatoryMatch = blk.match(/^\s*mandatory\s*=\s*(true|false)/m);
-            const typeMatch = blk.match(/^\s*type\s*=\s*"([^"]+)"/m);
-            const isRequired = typeMatch
-              ? typeMatch[1].toLowerCase() === 'required'
-              : mandatoryMatch
-              ? mandatoryMatch[1] === 'true'
-              : true;
-            if (depIdMatch && isRequired) {
-              forgeDeps.push(depIdMatch[1].trim());
-            }
-          }
-          parsedMods.push({ fileName, modId: primaryId, modName, loaderType: 'forge', forgeDeps });
+          parsedMods.push({
+            fileName,
+            modId: id,
+            modName,
+            loaderType: 'fabric',
+            hasFabricDesc,
+            hasForgeDesc,
+            depends
+          });
+        } else {
+          // Language-loader veya kütüphane JAR'ları (Sinytra Connector, Kotlin for Forge vb.)
+          collectNestedModIdsFromZip(zip, registerInstalledId, 0);
+          addNestedJarIds(fileName, registerInstalledId);
+          parsedMods.push({
+            fileName,
+            modId: '',
+            modName: fileName,
+            loaderType: 'library',
+            hasFabricDesc: false,
+            hasForgeDesc: false
+          });
         }
       } catch {
         // Bozuk veya standart dışı JAR dosyalarını yoksay
       }
     }
 
-    const instMinorMatch = String(inst.mcVersion || '').match(/^(1\.\d+)/);
+    const ALIAS_GROUPS = [
+      ['cloth-config', 'cloth_config', 'cloth-config2'],
+      ['curios', 'curios_api'],
+      ['geckolib', 'geckolib3', 'geckolib4'],
+      ['sodium', 'embeddium', 'rubidium', 'xenon'],
+      ['iris', 'oculus'],
+      ['kotlinforforge', 'kff', 'thedarkcolour.kotlinforforge']
+    ];
+
+    const isDepSatisfied = (depKeyRaw) => {
+      const k = String(depKeyRaw || '').toLowerCase().trim();
+      if (!k) return true;
+      const kn = k.replace(/[-_]/g, '');
+      if (installedIds.has(k) || installedNormIds.has(kn)) return true;
+      if ((k === 'fabric' || k.startsWith('fabric-') || k === 'fabricloader') && hasFabricApi) return true;
+      for (const grp of ALIAS_GROUPS) {
+        if (grp.includes(k) && grp.some((alt) => installedIds.has(alt) || installedNormIds.has(alt.replace(/[-_]/g, '')))) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const instMinorMatch = String(inst.mcVersion || '').match(/^(1\.\d+|2\d\.\d+)/);
     const instMinor = instMinorMatch ? instMinorMatch[1] : '';
     const issues = [];
     const seenIssues = new Set();
 
     for (const m of parsedMods) {
+      // Çapraz yükleyici uyuşmazlığı denetimi (örn. NeoForge içine Sinytra olmadan Fabric-only mod atılması)
+      if ((inst.loader === 'forge' || inst.loader === 'neoforge') && m.loaderType === 'fabric' && !m.hasForgeDesc && !hasSinytraConnector) {
+        const key = `ldr:${m.fileName}`;
+        if (!seenIssues.has(key)) {
+          seenIssues.add(key);
+          issues.push({
+            type: 'mc_mismatch',
+            modName: m.modName,
+            fileName: m.fileName,
+            depId: 'loader',
+            requiredVer: 'Fabric Mod',
+            currentVer: `${inst.loader} ${inst.mcVersion}`
+          });
+        }
+        continue;
+      }
+      if ((inst.loader === 'fabric' || inst.loader === 'quilt') && m.loaderType === 'forge' && !m.hasFabricDesc) {
+        const key = `ldr:${m.fileName}`;
+        if (!seenIssues.has(key)) {
+          seenIssues.add(key);
+          issues.push({
+            type: 'mc_mismatch',
+            modName: m.modName,
+            fileName: m.fileName,
+            depId: 'loader',
+            requiredVer: 'Forge/NeoForge Mod',
+            currentVer: `${inst.loader} ${inst.mcVersion}`
+          });
+        }
+        continue;
+      }
+
       if (m.loaderType === 'fabric' && m.depends && typeof m.depends === 'object') {
         const entries = Array.isArray(m.depends)
-          ? m.depends.map((d) => [typeof d === 'string' ? d : d && d.id, typeof d === 'object' && d ? d.versions : '*'])
+          ? m.depends
+              .filter((d) => !(typeof d === 'object' && d && d.optional === true))
+              .map((d) => [typeof d === 'string' ? d : d && d.id, typeof d === 'object' && d ? d.versions : '*'])
           : Object.entries(m.depends);
 
         for (const [depKeyRaw, depVal] of entries) {
           if (!depKeyRaw) continue;
           const depKey = String(depKeyRaw).trim();
           const k = depKey.toLowerCase();
-          if (k === 'java' || k === 'fabricloader' || k === 'quilt_loader') continue;
+          if (k === 'java' || k === 'fabricloader' || k === 'quilt_loader' || (m.modId && k === m.modId)) continue;
 
           if (k === 'minecraft') {
             if (typeof depVal === 'string' && instMinor) {
               const trimVal = depVal.trim();
               if (!/[>*x]/i.test(trimVal)) {
-                const explicitMatch = trimVal.match(/^[=~]?\s*(1\.\d+)(?:\.\d+)?$/);
+                const explicitMatch = trimVal.match(/^[=~]?\s*(1\.\d+|2\d\.\d+)(?:\.\d+)?$/);
                 if (explicitMatch && explicitMatch[1] !== instMinor) {
                   const key = `mc:${m.fileName}`;
                   if (!seenIssues.has(key)) {
@@ -4257,9 +4636,7 @@ ipcMain.handle('mods:doctor', (_e, { instanceId }) => {
             continue;
           }
 
-          if (installedIds.has(k) || ((k === 'fabric' || k.startsWith('fabric-')) && hasFabricApi)) {
-            continue;
-          }
+          if (isDepSatisfied(depKey)) continue;
           const searchQuery = k === 'fabric' || k.startsWith('fabric-') ? 'fabric-api' : depKey;
           const key = `dep:${m.fileName}:${k}`;
           if (!seenIssues.has(key)) {
@@ -4274,9 +4651,13 @@ ipcMain.handle('mods:doctor', (_e, { instanceId }) => {
           }
         }
       } else if (m.loaderType === 'forge' && Array.isArray(m.forgeDeps)) {
-        for (const depKey of m.forgeDeps) {
-          const k = depKey.toLowerCase();
-          if (installedIds.has(k)) continue;
+        for (const depObj of m.forgeDeps) {
+          const depKey = typeof depObj === 'string' ? depObj : depObj.modId;
+          const k = String(depKey || '').toLowerCase().trim();
+          if (!k || (m.modId && k === m.modId)) continue;
+          if (k === 'minecraft') continue;
+          if (isDepSatisfied(depKey)) continue;
+
           const key = `dep:${m.fileName}:${k}`;
           if (!seenIssues.has(key)) {
             seenIssues.add(key);
