@@ -253,6 +253,122 @@ function applyAnimations(enabled) {
     stopHomeHeroSkinLoop();
     drawHomeHeroSkinFrame(performance.now());
   }
+  if (enabled && settings.snowEnabled !== false) {
+    startSnowLoop();
+  } else {
+    stopSnowLoop();
+  }
+}
+
+function applyNeonEffects(enabled) {
+  document.documentElement.setAttribute('data-neon', enabled ? 'on' : 'off');
+}
+
+const snowState = {
+  flakes: [],
+  rafId: null,
+  lastTick: 0
+};
+
+function initSnowFlakes(w, h) {
+  const count = 44;
+  snowState.flakes = [];
+  for (let i = 0; i < count; i++) {
+    snowState.flakes.push({
+      x: Math.random() * w,
+      y: Math.random() * h,
+      r: 1.1 + Math.random() * 2.1,
+      vy: 16 + Math.random() * 24,
+      vx: -6 + Math.random() * 12,
+      phase: Math.random() * Math.PI * 2,
+      alpha: 0.18 + Math.random() * 0.42
+    });
+  }
+}
+
+function stopSnowLoop() {
+  if (snowState.rafId) {
+    cancelAnimationFrame(snowState.rafId);
+    snowState.rafId = null;
+  }
+  const c = $('snowCanvas');
+  if (c) {
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, c.width, c.height);
+  }
+}
+
+function startSnowLoop() {
+  const canvas = $('snowCanvas');
+  if (!canvas) return;
+  if (
+    document.documentElement.getAttribute('data-snow') === 'off' ||
+    document.documentElement.getAttribute('data-animations') === 'off'
+  ) {
+    stopSnowLoop();
+    return;
+  }
+  if (snowState.rafId) return;
+
+  const resize = () => {
+    const w = window.innerWidth || 1160;
+    const h = window.innerHeight || 720;
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+      if (!snowState.flakes.length) initSnowFlakes(w, h);
+    }
+  };
+  resize();
+  if (!snowState.flakes.length) initSnowFlakes(canvas.width, canvas.height);
+
+  snowState.lastTick = performance.now();
+  const ctx = canvas.getContext('2d');
+
+  const tick = (now) => {
+    if (
+      document.documentElement.getAttribute('data-snow') === 'off' ||
+      document.documentElement.getAttribute('data-animations') === 'off'
+    ) {
+      snowState.rafId = null;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
+    const dt = Math.min(0.05, Math.max(0.008, (now - snowState.lastTick) / 1000));
+    if (now - snowState.lastTick >= 28) {
+      snowState.lastTick = now;
+      resize();
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      for (const f of snowState.flakes) {
+        f.y += f.vy * dt;
+        f.x += (f.vx + Math.sin(now * 0.001 + f.phase) * 8) * dt;
+        if (f.y > h + 6) {
+          f.y = -6;
+          f.x = Math.random() * w;
+        }
+        if (f.x < -8) f.x = w + 8;
+        if (f.x > w + 8) f.x = -8;
+        ctx.fillStyle = `rgba(228, 238, 255, ${f.alpha})`;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    snowState.rafId = requestAnimationFrame(tick);
+  };
+  snowState.rafId = requestAnimationFrame(tick);
+}
+
+function applySnowEffect(enabled) {
+  document.documentElement.setAttribute('data-snow', enabled ? 'on' : 'off');
+  if (enabled && document.documentElement.getAttribute('data-animations') !== 'off') {
+    startSnowLoop();
+  } else {
+    stopSnowLoop();
+  }
 }
 
 document.querySelectorAll('#themeGrid .theme-card').forEach((card) => {
@@ -289,6 +405,20 @@ $('animationsEnabled').addEventListener('change', (e) => {
 $('splashEnabled').addEventListener('change', (e) => {
   persist({ splashEnabled: e.target.checked });
 });
+
+if ($('neonEffectsEnabled')) {
+  $('neonEffectsEnabled').addEventListener('change', (e) => {
+    applyNeonEffects(e.target.checked);
+    persist({ neonEffectsEnabled: e.target.checked });
+  });
+}
+
+if ($('snowEnabled')) {
+  $('snowEnabled').addEventListener('change', (e) => {
+    applySnowEffect(e.target.checked);
+    persist({ snowEnabled: e.target.checked });
+  });
+}
 
 $('btnReplaySplash').onclick = () => playSplashIntro(true);
 
@@ -1682,8 +1812,9 @@ $('btnCheckModUpdates').onclick = async () => {
   }
 };
 
-// ---------------- Modrinth Mağazası Arama & Kurulum (Geniş Havuz + Sayfalama) ----------------
+// ---------------- Modrinth Mağazası Arama & Kurulum (Geniş Havuz + Sayfalama + Detay Modalı) ----------------
 let lastModrinthHits = [];
+let modrinthStrictOnly = false;
 
 function updateModrinthFilterBadge() {
   const inst = getActiveInstance();
@@ -1729,10 +1860,24 @@ $('modrinthSearchInput').addEventListener('keydown', (e) => {
 });
 $('btnModrinthLoadMore').onclick = () => runModrinthSearch(true);
 
+if ($('btnModrinthStrictToggle')) {
+  $('btnModrinthStrictToggle').onclick = () => {
+    modrinthStrictOnly = !modrinthStrictOnly;
+    const btn = $('btnModrinthStrictToggle');
+    btn.classList.toggle('active', !modrinthStrictOnly);
+    btn.textContent = modrinthStrictOnly ? i18nT('mr_filter_strict') : i18nT('mr_filter_all');
+    runModrinthSearch(false);
+  };
+}
+
 function createModrinthCard(hit) {
   const card = document.createElement('div');
   card.className = 'mr-card';
   const isInstalled = installedProjectIds.has(hit.project_id);
+  const compatPill =
+    hit.compat === 'other'
+      ? `<span class="mr-compat-pill other">${i18nT('mr_compat_other')}</span>`
+      : '';
 
   card.innerHTML = `
     <img class="mr-icon" src="${hit.icon_url || 'https://cdn.modrinth.com/placeholder.svg'}" alt="" />
@@ -1749,7 +1894,7 @@ function createModrinthCard(hit) {
       <p class="mr-desc"></p>
       <div class="mr-foot">
         <span>⬇ ${fmtNum(hit.downloads)} ${i18nT('lbl_downloads')}</span>
-        <span>${(hit.categories || []).slice(0, 3).join(' · ')}</span>
+        <span>${(hit.categories || []).slice(0, 3).join(' · ')}${compatPill}</span>
       </div>
     </div>
   `;
@@ -1761,7 +1906,8 @@ function createModrinthCard(hit) {
   if (currentModrinthType === 'modpack') {
     btn.textContent = i18nT('btn_install_pack');
   }
-  btn.onclick = async () => {
+  btn.onclick = async (ev) => {
+    ev.stopPropagation();
     if (currentModrinthType === 'modpack') {
       btn.disabled = true;
       btn.textContent = i18nT('btn_installing_pack');
@@ -1812,7 +1958,202 @@ function createModrinthCard(hit) {
     await refreshInstances();
   };
 
+  card.onclick = () => openModDetailModal(hit);
+
   return card;
+}
+
+let activeModDetailUrl = '';
+
+async function openModDetailModal(hit) {
+  const modal = $('modDetailModal');
+  if (!modal || !hit) return;
+
+  const inst = getActiveInstance();
+  $('modDetailIcon').src = hit.icon_url || 'https://cdn.modrinth.com/placeholder.svg';
+  $('modDetailTitle').textContent = hit.title || '';
+  $('modDetailTypeBadge').textContent = String(currentModrinthType || 'mod').toUpperCase();
+  $('modDetailCompatBadge').textContent = '...';
+  $('modDetailCompatBadge').className = 'badge';
+  $('modDetailMeta').textContent = `⬇ ${fmtNum(hit.downloads)} · ${(hit.categories || []).slice(0, 4).join(' · ')}`;
+  $('modDetailLoaders').textContent = '';
+  $('modDetailVersions').textContent = '';
+  $('modDetailBody').textContent = hit.description || '...';
+  $('modDetailDepsList').innerHTML = `<div class="bento-empty">${i18nT('mr_scanning')}</div>`;
+  activeModDetailUrl = `https://modrinth.com/${currentModrinthType || 'mod'}/${hit.slug || hit.project_id}`;
+
+  const mainInstallBtn = $('btnModDetailInstall');
+  const setMainBtnState = (isInst, busy = false) => {
+    mainInstallBtn.disabled = busy;
+    mainInstallBtn.classList.toggle('installed-detail', isInst);
+    mainInstallBtn.querySelector('.play-label').textContent = busy
+      ? i18nT('btn_installing')
+      : isInst
+      ? i18nT('btn_installed')
+      : currentModrinthType === 'modpack'
+      ? i18nT('btn_install_pack')
+      : i18nT('btn_install');
+  };
+  setMainBtnState(installedProjectIds.has(hit.project_id), false);
+
+  modal.classList.remove('hidden');
+
+  const res = await window.api.modrinthProjectDetails({
+    projectId: hit.project_id,
+    instanceId: inst ? inst.id : ''
+  });
+  if (!res || !res.ok) {
+    $('modDetailDepsList').innerHTML = `<div class="bento-empty">${(res && res.error) || 'Detay yüklenemedi'}</div>`;
+    return;
+  }
+
+  const p = res.project;
+  activeModDetailUrl = p.url || activeModDetailUrl;
+  $('modDetailTitle').textContent = p.title || hit.title;
+  $('modDetailTypeBadge').textContent = String(p.projectType || 'mod').toUpperCase();
+  $('modDetailMeta').textContent = `⬇ ${fmtNum(p.downloads)} · ♥ ${fmtNum(p.followers)}${p.license ? ' · ' + p.license : ''}`;
+
+  const compatBadge = $('modDetailCompatBadge');
+  if (res.compatType === 'exact') {
+    compatBadge.textContent = inst ? `${inst.mcVersion} ✓` : i18nT('md_compat_exact');
+    compatBadge.className = 'badge ok-badge';
+  } else if (res.compatType === 'family') {
+    compatBadge.textContent = i18nT('md_compat_family');
+    compatBadge.className = 'badge warn-badge';
+  } else {
+    compatBadge.textContent = i18nT('mr_compat_other');
+    compatBadge.className = 'badge warn-badge';
+  }
+
+  $('modDetailLoaders').textContent = `${i18nT('md_loaders')}: ${(p.loaders || []).join(', ') || '-'}`;
+  const recentVers = (p.gameVersions || []).slice(-8).reverse().join(', ');
+  $('modDetailVersions').textContent = `${i18nT('md_versions')}: ${recentVers || '-'}`;
+
+  const cleanBody = String(p.body || p.description || '')
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/^#{1,6}\s*/gm, '')
+    .replace(/<[^>]+>/g, '')
+    .trim();
+  $('modDetailBody').textContent = cleanBody.slice(0, 3500) || p.description || '';
+
+  setMainBtnState(res.installed || installedProjectIds.has(p.id), false);
+
+  mainInstallBtn.onclick = async () => {
+    const targetInst = getActiveInstance();
+    if (!targetInst) return;
+    if (p.projectType === 'modpack') {
+      setMainBtnState(false, true);
+      const r = await window.api.modrinthInstallModpack({ projectId: p.id, title: p.title });
+      if (!r.ok) {
+        setMainBtnState(false, false);
+        return toast(r.error, true);
+      }
+      activeInstanceId = r.instance.id;
+      setMainBtnState(true, false);
+      toast(`${r.instance.name} ✓`);
+      await refreshInstances();
+      return;
+    }
+    if (p.projectType === 'mod' && (targetInst.loader === 'vanilla' || targetInst.loader === 'optifine')) {
+      return toast(`${LOADER_LABELS[targetInst.loader]}: Fabric / Quilt / Forge / NeoForge`, true);
+    }
+    setMainBtnState(false, true);
+    const r = await window.api.modrinthInstall({
+      instanceId: targetInst.id,
+      projectId: p.id,
+      title: p.title,
+      iconUrl: p.iconUrl,
+      author: hit.author || p.slug,
+      projectType: p.projectType
+    });
+    if (!r.ok) {
+      setMainBtnState(false, false);
+      return toast(r.error, true);
+    }
+    installedProjectIds.add(p.id);
+    setMainBtnState(true, false);
+    const extra = r.files.length > 1 ? ` (+${r.files.length - 1})` : '';
+    toast(`${p.title} ✓${extra}`);
+    await refreshInstances();
+    const cardBtn = document.querySelector(`.mr-install-btn[data-pid="${p.id}"]`);
+    if (cardBtn) {
+      cardBtn.className = 'mr-install-btn installed';
+      cardBtn.textContent = i18nT('btn_installed');
+    }
+  };
+
+  // Gerekli ve İsteğe Bağlı API / Bağımlılık Listesi
+  const depsEl = $('modDetailDepsList');
+  depsEl.innerHTML = '';
+  const deps = res.dependencies || [];
+  if (!deps.length) {
+    depsEl.innerHTML = `<div class="bento-empty">${i18nT('md_no_deps')}</div>`;
+  } else {
+    for (const dep of deps) {
+      const row = document.createElement('div');
+      row.className = 'mod-dep-row';
+      const isReq = dep.dependencyType === 'required';
+      row.innerHTML = `
+        <div class="mod-dep-left">
+          <img class="mod-dep-icon" src="${dep.iconUrl || 'https://cdn.modrinth.com/placeholder.svg'}" alt="" />
+          <div class="mod-dep-meta">
+            <strong></strong>
+            <small></small>
+          </div>
+        </div>
+        <div class="mod-dep-right">
+          <span class="badge ${isReq ? 'warn-badge' : ''}">${isReq ? i18nT('md_req_api') : i18nT('md_opt_api')}</span>
+          <button type="button" class="ghost-btn ${dep.installed ? '' : 'accent-border'}" ${dep.installed ? 'disabled' : ''}>
+            ${dep.installed ? i18nT('btn_installed') : i18nT('btn_install')}
+          </button>
+        </div>
+      `;
+      row.querySelector('strong').textContent = dep.title || dep.slug;
+      row.querySelector('small').textContent = dep.description || dep.slug;
+      const depBtn = row.querySelector('button');
+      depBtn.onclick = async () => {
+        const targetInst = getActiveInstance();
+        if (!targetInst) return;
+        depBtn.disabled = true;
+        depBtn.textContent = i18nT('btn_installing');
+        const ir = await window.api.modrinthInstall({
+          instanceId: targetInst.id,
+          projectId: dep.projectId,
+          title: dep.title,
+          iconUrl: dep.iconUrl,
+          author: dep.slug,
+          projectType: dep.projectType || 'mod'
+        });
+        if (!ir.ok) {
+          depBtn.disabled = false;
+          depBtn.textContent = i18nT('btn_install');
+          return toast(ir.error, true);
+        }
+        installedProjectIds.add(dep.projectId);
+        depBtn.textContent = i18nT('btn_installed');
+        toast(`${dep.title} ✓`);
+        await refreshInstances();
+      };
+      depsEl.appendChild(row);
+    }
+  }
+}
+
+if ($('btnModDetailClose')) {
+  $('btnModDetailClose').onclick = () => $('modDetailModal').classList.add('hidden');
+}
+if ($('btnModDetailOpenWeb')) {
+  $('btnModDetailOpenWeb').onclick = () => {
+    if (activeModDetailUrl) window.api.openExternal(activeModDetailUrl);
+  };
+}
+if ($('modDetailModal')) {
+  $('modDetailModal').addEventListener('click', (e) => {
+    if (e.target === $('modDetailModal')) $('modDetailModal').classList.add('hidden');
+  });
 }
 
 async function runModrinthSearch(append = false) {
@@ -1842,7 +2183,8 @@ async function runModrinthSearch(append = false) {
       category: currentModrinthCategory,
       offset: currentModrinthOffset,
       limit: 48,
-      sort: $('modrinthSortSelect').value
+      sort: $('modrinthSortSelect').value,
+      strictOnly: modrinthStrictOnly
     });
 
     if (!append) box.innerHTML = '';
@@ -3155,6 +3497,7 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === 'Escape') {
     $('cmdPaletteModal').classList.add('hidden');
     $('screenshotPreviewModal').classList.add('hidden');
+    if ($('modDetailModal')) $('modDetailModal').classList.add('hidden');
   }
 });
 
@@ -3311,8 +3654,12 @@ $('titlebarLangSelect').addEventListener('change', (e) => {
   applyLayout(settings.layoutStyle || 'modern');
   $('animationsEnabled').checked = settings.animationsEnabled !== false;
   $('splashEnabled').checked = settings.splashEnabled !== false;
+  if ($('neonEffectsEnabled')) $('neonEffectsEnabled').checked = !!settings.neonEffectsEnabled;
+  if ($('snowEnabled')) $('snowEnabled').checked = settings.snowEnabled !== false;
   if ($('autoLumoraClientUi')) $('autoLumoraClientUi').checked = settings.autoLumoraClientUi !== false;
+  applyNeonEffects(!!settings.neonEffectsEnabled);
   applyAnimations(settings.animationsEnabled !== false);
+  applySnowEffect(settings.snowEnabled !== false);
   playSplashIntro(false);
 
   $('username').value = settings.username || '';

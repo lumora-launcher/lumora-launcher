@@ -2309,6 +2309,153 @@
     if (EXTRA_TRANSLATIONS[k]) Object.assign(EXTRA_TRANSLATIONS[k], obj);
   }
 
+  const V201_TRANSLATIONS = {
+    tr: {
+      eff_card_title: '✨ Neon Parıltı & Kış Atmosferi',
+      eff_card_sub: 'Sade koyu görünüm veya canlı neon efektleri ile kar yağışını isteğine göre açıp kapat',
+      neon_title: '✨ Neon Parıltı & Canlı Renk Efektleri',
+      neon_hint: 'Kapalıyken sade ve göz yormayan koyu görünüm kullanılır; açıldığında renkli parıltılar aktif olur',
+      snow_title: '❄️ Yılbaşı / Kış Kar Yağışı',
+      snow_hint: 'Arka plan sahnesinde yumuşak ve hafif kar taneleri yağar',
+      mr_filter_all: '🌐 Tüm Sürümler Dahil',
+      mr_filter_strict: '🎯 Yalnızca Tam Uyumlular',
+      mr_compat_other: 'Farklı Sürüm',
+      md_deps_title: '🧩 Gerekli API & Bağımlılık Modları',
+      md_req_api: 'Zorunlu API',
+      md_opt_api: 'İsteğe Bağlı',
+      md_no_deps: 'Bu mod ekstra bir API veya kütüphane gerektirmiyor.',
+      md_loaders: 'Yükleyiciler',
+      md_versions: 'Desteklenen Sürümler',
+      md_compat_exact: 'Tam Uyumlu',
+      md_compat_family: 'Yakın Sürüm Uyumlu',
+      md_open_web: 'Modrinth ↗'
+    },
+    en: {
+      eff_card_title: '✨ Neon Glow & Winter Atmosphere',
+      eff_card_sub: 'Switch between the calm cohesive dark UI or vibrant neon glow, plus seasonal snowfall',
+      neon_title: '✨ Neon Glow & Vivid Accents',
+      neon_hint: 'When off, keeps a calm restrained dark palette; turn on for vivid glowing accents and particles',
+      snow_title: '❄️ Winter / Holiday Snowfall',
+      snow_hint: 'Renders gentle drifting snowflakes across the backdrop',
+      mr_filter_all: '🌐 All Versions Included',
+      mr_filter_strict: '🎯 Exact Match Only',
+      mr_compat_other: 'Other Version',
+      md_deps_title: '🧩 Required APIs & Dependencies',
+      md_req_api: 'Required API',
+      md_opt_api: 'Optional',
+      md_no_deps: 'No extra APIs or dependency mods required.',
+      md_loaders: 'Loaders',
+      md_versions: 'Supported Versions',
+      md_compat_exact: 'Exact Match',
+      md_compat_family: 'Minor-Version Match',
+      md_open_web: 'Modrinth ↗'
+    },
+    de: {
+      eff_card_title: '✨ Neon-Leuchten & Winteratmosphäre',
+      eff_card_sub: 'Wähle zwischen ruhigem dunklen Look oder Neon-Effekten sowie leichtem Schneefall',
+      neon_title: '✨ Neon-Leuchten & Kräftige Farben',
+      neon_hint: 'Aus: ruhiges dunkles Design. Ein: leuchtende Farbverläufe und Partikel',
+      snow_title: '❄️ Winter-Schneefall',
+      snow_hint: 'Sanfte Schneeflocken im Hintergrund der Oberfläche',
+      mr_filter_all: '🌐 Alle Versionen',
+      mr_filter_strict: '🎯 Nur exakt kompatible',
+      mr_compat_other: 'Andere Version',
+      md_deps_title: '🧩 Benötigte APIs & Abhängigkeiten',
+      md_req_api: 'Pflicht-API',
+      md_opt_api: 'Optional',
+      md_no_deps: 'Keine zusätzlichen API-Mods erforderlich.',
+      md_loaders: 'Loader',
+      md_versions: 'Unterstützte Versionen',
+      md_compat_exact: 'Exakt kompatibel',
+      md_compat_family: 'Nahe Version',
+      md_open_web: 'Modrinth ↗'
+    },
+    es: {
+      eff_card_title: '✨ Brillo Neón y Ambiente Invernal',
+      eff_card_sub: 'Alterna entre un diseño oscuro sereno o efectos neón vibrantes y nieve invernal',
+      neon_title: '✨ Brillo Neón y Colores Vivos',
+      neon_hint: 'Desactivado: paleta oscura y limpia. Activado: brillos neón y partículas',
+      snow_title: '❄️ Nieve de Invierno / Año Nuevo',
+      snow_hint: 'Muestra copos de nieve suaves cayendo en el fondo',
+      mr_filter_all: '🌐 Todas las versiones',
+      mr_filter_strict: '🎯 Solo compatibles exactos',
+      mr_compat_other: 'Otra versión',
+      md_deps_title: '🧩 APIs y Dependencias Requeridas',
+      md_req_api: 'API Requerida',
+      md_opt_api: 'Opcional',
+      md_no_deps: 'No requiere mods de API adicionales.',
+      md_loaders: 'Cargadores',
+      md_versions: 'Versiones compatibles',
+      md_compat_exact: 'Compatible exacto',
+      md_compat_family: 'Versión cercana',
+      md_open_web: 'Modrinth ↗'
+    },
+    ru: {
+      eff_card_title: '✨ Неоновое свечение и зимний снег',
+      eff_card_sub: 'Переключайтесь между спокойной тёмной темой или ярким неоном, а также включите снег',
+      neon_title: '✨ Неоновые эффекты и яркие акценты',
+      neon_hint: 'Выкл: спокойная тёмная палитра. Вкл: яркие градиенты, свечение и частицы',
+      snow_title: '❄️ Новогодний / зимний снег',
+      snow_hint: 'Лёгкий падающий снег на фоне меню',
+      mr_filter_all: '🌐 Все версии',
+      mr_filter_strict: '🎯 Только точное совпадение',
+      mr_compat_other: 'Другая версия',
+      md_deps_title: '🧩 Необходимые API и зависимости',
+      md_req_api: 'Обязательный API',
+      md_opt_api: 'Опционально',
+      md_no_deps: 'Дополнительные API-моды не требуются.',
+      md_loaders: 'Загрузчики',
+      md_versions: 'Поддерживаемые версии',
+      md_compat_exact: 'Полная совместимость',
+      md_compat_family: 'Близкая версия',
+      md_open_web: 'Modrinth ↗'
+    },
+    fr: {
+      eff_card_title: '✨ Éclat Néon & Ambiance Hivernale',
+      eff_card_sub: 'Choisissez entre une interface sombre sobre ou des effets néon, avec neige saisonnière',
+      neon_title: '✨ Effets Néon & Couleurs Vives',
+      neon_hint: 'Désactivé : palette sombre et reposante. Activé : halos lumineux et particules',
+      snow_title: '❄️ Chute de neige hivernale',
+      snow_hint: 'Affiche de doux flocons de neige en arrière-plan',
+      mr_filter_all: '🌐 Toutes versions incluses',
+      mr_filter_strict: '🎯 Compatibles exacts uniquement',
+      mr_compat_other: 'Autre version',
+      md_deps_title: '🧩 APIs et Dépendances Requises',
+      md_req_api: 'API Requise',
+      md_opt_api: 'Optionnel',
+      md_no_deps: 'Aucune API supplémentaire requise.',
+      md_loaders: 'Chargeurs',
+      md_versions: 'Versions supportées',
+      md_compat_exact: 'Compatible exact',
+      md_compat_family: 'Version proche',
+      md_open_web: 'Modrinth ↗'
+    },
+    pt: {
+      eff_card_title: '✨ Brilho Neon & Clima de Inverno',
+      eff_card_sub: 'Alterne entre o visual escuro calmo ou efeitos neon vibrantes e neve suave',
+      neon_title: '✨ Brilho Neon & Cores Vivas',
+      neon_hint: 'Desligado: paleta escura discreta. Ligado: brilhos e partículas vibrantes',
+      snow_title: '❄️ Neve de Fim de Ano / Inverno',
+      snow_hint: 'Exibe flocos de neve suaves caindo ao fundo',
+      mr_filter_all: '🌐 Todas as versões',
+      mr_filter_strict: '🎯 Apenas exatos',
+      mr_compat_other: 'Outra versão',
+      md_deps_title: '🧩 APIs e Dependências Necessárias',
+      md_req_api: 'API Obrigatória',
+      md_opt_api: 'Opcional',
+      md_no_deps: 'Não requer mods de API adicionais.',
+      md_loaders: 'Carregadores',
+      md_versions: 'Versões compatíveis',
+      md_compat_exact: 'Compatível exato',
+      md_compat_family: 'Versão próxima',
+      md_open_web: 'Modrinth ↗'
+    }
+  };
+
+  for (const [k, obj] of Object.entries(V201_TRANSLATIONS)) {
+    if (EXTRA_TRANSLATIONS[k]) Object.assign(EXTRA_TRANSLATIONS[k], obj);
+  }
+
   for (const [k, obj] of Object.entries(EXTRA_TRANSLATIONS)) {
     if (TRANSLATIONS[k]) Object.assign(TRANSLATIONS[k], obj);
   }
@@ -2496,6 +2643,15 @@
     if (appTHints[1]) appTHints[1].textContent = d.app_anim_hint;
     if (appTHints[2]) appTHints[2].textContent = d.app_splash_hint;
     setText('#btnReplaySplash', d.app_replay_splash);
+    setText('#effectsCardTitle', d.eff_card_title);
+    setText('#effectsCardSub', d.eff_card_sub);
+    setText('#neonToggleTitle', d.neon_title);
+    setText('#neonToggleHint', d.neon_hint);
+    setText('#snowToggleTitle', d.snow_title);
+    setText('#snowToggleHint', d.snow_hint);
+    setText('#btnModrinthStrictToggle', d.mr_filter_all);
+    setText('#modDetailDepsTitle', d.md_deps_title);
+    setText('#btnModDetailOpenWeb', d.md_open_web);
 
     // Ayarlar (Oyun & Sistem)
     setText('#page-settings .page-title', d.set_page_title);

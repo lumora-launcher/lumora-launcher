@@ -73,6 +73,8 @@ function defaultSettings() {
     layoutStyle: 'modern',
     animationsEnabled: true,
     splashEnabled: true,
+    neonEffectsEnabled: false,
+    snowEnabled: true,
     autoLumoraClientUi: true,
     autoUpdateCheck: true
   };
@@ -807,7 +809,7 @@ async function fetchModrinthSearchRaw({ query, facets, offset, limit, sort }) {
   return res.json();
 }
 
-ipcMain.handle('modrinth:search', async (_e, { query, projectType, mcVersion, loader, category = '', offset = 0, limit = 48, sort = 'downloads' }) => {
+ipcMain.handle('modrinth:search', async (_e, { query, projectType, mcVersion, loader, category = '', offset = 0, limit = 48, sort = 'downloads', strictOnly = false }) => {
   const pType = projectType || 'mod';
   let cleanQuery = String(query || '').trim();
   let directHit = null;
@@ -817,14 +819,22 @@ ipcMain.handle('modrinth:search', async (_e, { query, projectType, mcVersion, lo
   if (urlMatch) {
     cleanQuery = urlMatch[1];
   }
-  if (cleanQuery && !offset && /^[a-z0-9][a-z0-9_-]{1,60}$/i.test(cleanQuery)) {
+  const slugCandidate = cleanQuery.replace(/\s+/g, '-').toLowerCase();
+  if (cleanQuery && !offset && /^[a-z0-9][a-z0-9_-]{1,64}$/.test(slugCandidate)) {
     try {
-      const pRes = await fetch(`${MODRINTH_API}/project/${encodeURIComponent(cleanQuery.toLowerCase())}`, {
+      const pRes = await fetch(`${MODRINTH_API}/project/${encodeURIComponent(slugCandidate)}`, {
         headers: { 'User-Agent': USER_AGENT }
       });
       if (pRes.ok) {
         const p = await pRes.json();
         if (p && p.id && (!pType || p.project_type === pType)) {
+          const exactVer = !mcVersion || (Array.isArray(p.game_versions) && p.game_versions.includes(mcVersion));
+          const exactLoader =
+            pType !== 'mod' ||
+            !loader ||
+            loader === 'vanilla' ||
+            loader === 'optifine' ||
+            (Array.isArray(p.loaders) && (loader === 'quilt' ? p.loaders.includes('quilt') || p.loaders.includes('fabric') : p.loaders.includes(loader)));
           directHit = {
             project_id: p.id,
             slug: p.slug,
@@ -833,22 +843,77 @@ ipcMain.handle('modrinth:search', async (_e, { query, projectType, mcVersion, lo
             categories: p.categories || [],
             downloads: p.downloads || 0,
             icon_url: p.icon_url || '',
-            author: p.slug || 'Modrinth'
+            author: p.slug || 'Modrinth',
+            compat: exactVer && exactLoader ? 'exact' : 'other'
           };
         }
       }
     } catch {}
   }
 
-  // Kullanıcı arama metni girdiyse ve sıralama varsayılan 'downloads' ise 'relevance' (en alakalı) önceliklendir
   const effectiveSort = cleanQuery && sort === 'downloads' ? 'relevance' : (sort || 'downloads');
   const loaderFacet = pType === 'mod' ? getLoaderFacetList(loader) : null;
+  const loaderSlugs = loaderFacet ? loaderFacet.map((f) => f.replace('categories:', '')) : null;
 
-  // 1) Katı arama: tam sürüm + yükleyici + kategori
   const strictFacets = [[`project_type:${pType}`]];
   if (mcVersion) strictFacets.push([`versions:${mcVersion}`]);
   if (loaderFacet) strictFacets.push(loaderFacet);
   if (category) strictFacets.push([`categories:${category}`]);
+
+  // Kullanıcı arama metni yazdıysa: uyumlu sonuçlar + geniş relevance sonuçlarını paralel getir (mod asla kaybolmaz)
+  if (cleanQuery && !strictOnly && offset === 0) {
+    const broadFacets = [[`project_type:${pType}`]];
+    const [strictRes, broadRes] = await Promise.all([
+      fetchModrinthSearchRaw({
+        query: cleanQuery,
+        facets: strictFacets,
+        offset: 0,
+        limit,
+        sort: effectiveSort
+      }),
+      fetchModrinthSearchRaw({
+        query: cleanQuery,
+        facets: broadFacets,
+        offset: 0,
+        limit,
+        sort: 'relevance'
+      })
+    ]);
+
+    const strictHits = Array.isArray(strictRes.hits) ? strictRes.hits : [];
+    const broadHits = Array.isArray(broadRes.hits) ? broadRes.hits : [];
+    const exactIds = new Set(strictHits.map((h) => h.project_id));
+    const seen = new Set();
+    const merged = [];
+
+    if (directHit) {
+      seen.add(directHit.project_id);
+      merged.push(directHit);
+    }
+
+    for (const h of strictHits) {
+      if (seen.has(h.project_id)) continue;
+      seen.add(h.project_id);
+      merged.push({ ...h, compat: 'exact' });
+    }
+
+    let appendedOther = false;
+    for (const h of broadHits) {
+      if (seen.has(h.project_id)) continue;
+      seen.add(h.project_id);
+      const hasVer = !mcVersion || (Array.isArray(h.versions) && h.versions.includes(mcVersion));
+      const hasLoader = !loaderSlugs || (Array.isArray(h.categories) && loaderSlugs.some((ls) => h.categories.includes(ls)));
+      const compat = exactIds.has(h.project_id) || (hasVer && hasLoader) ? 'exact' : 'other';
+      if (compat === 'other') appendedOther = true;
+      merged.push({ ...h, compat });
+    }
+
+    return {
+      hits: merged.slice(0, limit),
+      total_hits: Math.max(strictRes.total_hits || 0, broadRes.total_hits || 0, merged.length),
+      relaxed: appendedOther
+    };
+  }
 
   let result = await fetchModrinthSearchRaw({
     query: cleanQuery,
@@ -857,9 +922,12 @@ ipcMain.handle('modrinth:search', async (_e, { query, projectType, mcVersion, lo
     limit,
     sort: effectiveSort
   });
+  if (Array.isArray(result.hits)) {
+    result = { ...result, hits: result.hits.map((h) => ({ ...h, compat: 'exact' })) };
+  }
 
-  // 2) 0 sonuçsa: aynı ana sürüm ailesi (örn. 1.21.4 -> 1.21.x) ile esnet
-  if ((!result.hits || result.hits.length === 0) && !offset && mcVersion) {
+  // 0 sonuçsa: aynı ana sürüm ailesi (1.21.4 -> 1.21.x) ile esnet
+  if ((!result.hits || result.hits.length === 0) && !offset && mcVersion && !strictOnly) {
     const family = getMinorVersionFamily(mcVersion);
     const familyFacets = [[`project_type:${pType}`], family.map((v) => `versions:${v}`)];
     if (loaderFacet) familyFacets.push(loaderFacet);
@@ -871,27 +939,14 @@ ipcMain.handle('modrinth:search', async (_e, { query, projectType, mcVersion, lo
       sort: effectiveSort
     });
     if (r2.hits && r2.hits.length > 0) {
-      result = { ...r2, relaxed: true };
+      result = {
+        ...r2,
+        hits: r2.hits.map((h) => ({ ...h, compat: 'other' })),
+        relaxed: true
+      };
     }
   }
 
-  // 3) Hâlâ 0 sonuç ve arama metni varsa: sürüm filtresi olmadan yükleyici bazlı genel arama
-  if ((!result.hits || result.hits.length === 0) && !offset && cleanQuery) {
-    const broadFacets = [[`project_type:${pType}`]];
-    if (loaderFacet) broadFacets.push(loaderFacet);
-    const r3 = await fetchModrinthSearchRaw({
-      query: cleanQuery,
-      facets: broadFacets,
-      offset: 0,
-      limit,
-      sort: 'relevance'
-    });
-    if (r3.hits && r3.hits.length > 0) {
-      result = { ...r3, relaxed: true };
-    }
-  }
-
-  // Direct slug/URL eşleşmesi varsa listenin en başına ekle
   if (directHit) {
     const hits = Array.isArray(result.hits) ? result.hits : [];
     if (!hits.some((h) => h.project_id === directHit.project_id)) {
@@ -904,6 +959,164 @@ ipcMain.handle('modrinth:search', async (_e, { query, projectType, mcVersion, lo
   }
 
   return result;
+});
+
+ipcMain.handle('modrinth:projectDetails', async (_e, { projectId, instanceId }) => {
+  try {
+    if (!projectId) return { ok: false, error: 'Geçersiz proje kimliği.' };
+    const inst = loadInstances().find((x) => x.id === instanceId) || null;
+    const mcVersion = inst ? inst.mcVersion : '';
+    const loader = inst ? inst.loader : '';
+    const instDir = inst ? getInstanceDir(inst.id) : null;
+
+    const [pRes, vRes] = await Promise.all([
+      fetch(`${MODRINTH_API}/project/${encodeURIComponent(projectId)}`, { headers: { 'User-Agent': USER_AGENT } }),
+      fetch(`${MODRINTH_API}/project/${encodeURIComponent(projectId)}/version`, { headers: { 'User-Agent': USER_AGENT } })
+    ]);
+    if (!pRes.ok) throw new Error(`Modrinth proje bilgisi alınamadı (${pRes.status})`);
+    const project = await pRes.json();
+    const allVersions = vRes.ok ? await vRes.json() : [];
+
+    // Kurulu proje ID ve dosya adlarını topla
+    const installedIds = new Set();
+    const installedSlugs = new Set();
+    if (instDir) {
+      const meta = loadModMetaFile(instDir);
+      for (const [fileName, info] of Object.entries(meta)) {
+        if (info && info.projectId) installedIds.add(info.projectId);
+        installedSlugs.add(fileName.toLowerCase());
+      }
+      const modsPath = path.join(instDir, folderForType(project.project_type));
+      if (fs.existsSync(modsPath)) {
+        for (const f of fs.readdirSync(modsPath)) installedSlugs.add(f.toLowerCase());
+      }
+    }
+
+    const loaderList =
+      project.project_type === 'mod' && loader && loader !== 'vanilla' && loader !== 'optifine'
+        ? loader === 'quilt'
+          ? ['quilt', 'fabric']
+          : [loader]
+        : null;
+
+    const versionsArr = Array.isArray(allVersions) ? allVersions : [];
+    const family = mcVersion ? getMinorVersionFamily(mcVersion) : [];
+
+    const matchLoader = (v) =>
+      !loaderList || (Array.isArray(v.loaders) && loaderList.some((l) => v.loaders.includes(l)));
+    const matchExactVer = (v) =>
+      !mcVersion || (Array.isArray(v.game_versions) && v.game_versions.includes(mcVersion));
+    const matchFamilyVer = (v) =>
+      !family.length || (Array.isArray(v.game_versions) && family.some((fv) => v.game_versions.includes(fv)));
+
+    let matchedVersion = versionsArr.find((v) => matchExactVer(v) && matchLoader(v)) || null;
+    let compatType = matchedVersion ? 'exact' : 'other';
+    if (!matchedVersion) {
+      matchedVersion = versionsArr.find((v) => matchFamilyVer(v) && matchLoader(v)) || null;
+      if (matchedVersion) compatType = 'family';
+    }
+    if (!matchedVersion && loaderList) {
+      matchedVersion = versionsArr.find((v) => matchLoader(v)) || null;
+    }
+    if (!matchedVersion) {
+      matchedVersion = versionsArr[0] || null;
+    }
+
+    // Gerekli ve isteğe bağlı API / bağımlılık modlarını çözümle
+    const depMap = new Map();
+    if (matchedVersion && Array.isArray(matchedVersion.dependencies)) {
+      for (const dep of matchedVersion.dependencies) {
+        const depType = dep.dependency_type === 'required' ? 'required' : dep.dependency_type === 'optional' ? 'optional' : null;
+        if (!depType) continue;
+        let depProjId = dep.project_id;
+        if (!depProjId && dep.version_id) {
+          try {
+            const vr = await fetch(`${MODRINTH_API}/version/${encodeURIComponent(dep.version_id)}`, {
+              headers: { 'User-Agent': USER_AGENT }
+            });
+            if (vr.ok) {
+              const vd = await vr.json();
+              if (vd && vd.project_id) depProjId = vd.project_id;
+            }
+          } catch {}
+        }
+        if (!depProjId) continue;
+        const prev = depMap.get(depProjId);
+        if (!prev || depType === 'required') {
+          depMap.set(depProjId, depType);
+        }
+      }
+    }
+
+    let dependencies = [];
+    const depIds = Array.from(depMap.keys());
+    if (depIds.length > 0) {
+      try {
+        const pr = await fetch(`${MODRINTH_API}/projects?ids=${encodeURIComponent(JSON.stringify(depIds))}`, {
+          headers: { 'User-Agent': USER_AGENT }
+        });
+        if (pr.ok) {
+          const depProjects = await pr.json();
+          if (Array.isArray(depProjects)) {
+            dependencies = depProjects.map((dp) => {
+              const slugLower = String(dp.slug || '').toLowerCase();
+              const isInst =
+                installedIds.has(dp.id) ||
+                Array.from(installedSlugs).some((fn) => slugLower && fn.includes(slugLower));
+              return {
+                projectId: dp.id,
+                slug: dp.slug,
+                title: dp.title,
+                iconUrl: dp.icon_url || '',
+                description: dp.description || '',
+                projectType: dp.project_type || 'mod',
+                dependencyType: depMap.get(dp.id) || 'required',
+                installed: isInst
+              };
+            });
+            dependencies.sort((a, b) => (a.dependencyType === b.dependencyType ? 0 : a.dependencyType === 'required' ? -1 : 1));
+          }
+        }
+      } catch {}
+    }
+
+    return {
+      ok: true,
+      project: {
+        id: project.id,
+        slug: project.slug,
+        title: project.title,
+        description: project.description || '',
+        body: project.body || '',
+        iconUrl: project.icon_url || '',
+        downloads: project.downloads || 0,
+        followers: project.followers || 0,
+        categories: project.categories || [],
+        loaders: project.loaders || [],
+        gameVersions: project.game_versions || [],
+        projectType: project.project_type || 'mod',
+        license: (project.license && (project.license.name || project.license.id)) || '',
+        sourceUrl: project.source_url || '',
+        wikiUrl: project.wiki_url || '',
+        url: `https://modrinth.com/${project.project_type || 'mod'}/${project.slug || project.id}`
+      },
+      matchedVersion: matchedVersion
+        ? {
+            id: matchedVersion.id,
+            name: matchedVersion.name || matchedVersion.version_number,
+            versionNumber: matchedVersion.version_number,
+            gameVersions: matchedVersion.game_versions || [],
+            loaders: matchedVersion.loaders || []
+          }
+        : null,
+      compatType,
+      isExactCompat: compatType === 'exact',
+      installed: installedIds.has(project.id),
+      dependencies
+    };
+  } catch (err) {
+    return { ok: false, error: err.message || String(err) };
+  }
 });
 
 async function resolveModrinthVersion(projectIdOrSlug, mcVersion, loader, projectType) {
@@ -4430,42 +4643,47 @@ function generateModernButtonPng(mode, w = 200, h = 24) {
       }
 
       const isBorder = x === 0 || y === 0 || x === w - 1 || y === h - 1;
-      const isLeftAccent = x <= 3 && y >= 2 && y <= h - 3;
+      const isLeftAccent = x <= 2 && y >= 2 && y <= h - 3;
 
       if (mode === 'disabled') {
         rgba[idx] = isBorder ? 48 : 16;
-        rgba[idx + 1] = isBorder ? 52 : 18;
-        rgba[idx + 2] = isBorder ? 72 : 30;
-        rgba[idx + 3] = isBorder ? 160 : 140;
+        rgba[idx + 1] = isBorder ? 52 : 19;
+        rgba[idx + 2] = isBorder ? 68 : 28;
+        rgba[idx + 3] = isBorder ? 150 : 135;
       } else if (mode === 'primary' || mode === 'primary_hover') {
-        const boost = mode === 'primary_hover' ? 24 : 0;
-        rgba[idx] = Math.min(255, Math.round(108 + nx * (28 - 108) + boost));
-        rgba[idx + 1] = Math.min(255, Math.round(80 + nx * (198 - 80) + boost));
-        rgba[idx + 2] = Math.min(255, Math.round(240 + nx * (162 - 240) + boost));
-        rgba[idx + 3] = isBorder ? 255 : 238;
+        const boost = mode === 'primary_hover' ? 20 : 0;
+        rgba[idx] = Math.min(255, Math.round(74 - nx * 14 + (1 - ny) * 8 + boost));
+        rgba[idx + 1] = Math.min(255, Math.round(104 - nx * 16 + (1 - ny) * 10 + boost));
+        rgba[idx + 2] = Math.min(255, Math.round(240 - nx * 18 + (1 - ny) * 8 + boost));
+        rgba[idx + 3] = isBorder ? 255 : 242;
       } else if (mode === 'highlighted') {
-        if (isBorder || isLeftAccent) {
-          rgba[idx] = Math.round(124 + nx * (32 - 124));
-          rgba[idx + 1] = Math.round(92 + nx * (214 - 92));
-          rgba[idx + 2] = Math.round(255 + nx * (168 - 255));
+        if (isBorder) {
+          rgba[idx] = 128;
+          rgba[idx + 1] = 152;
+          rgba[idx + 2] = 248;
+          rgba[idx + 3] = 220;
+        } else if (isLeftAccent) {
+          rgba[idx] = 112;
+          rgba[idx + 1] = 140;
+          rgba[idx + 2] = 250;
           rgba[idx + 3] = 255;
         } else {
-          rgba[idx] = Math.round(30 + (1 - ny) * 14);
-          rgba[idx + 1] = Math.round(34 + (1 - ny) * 16);
-          rgba[idx + 2] = Math.round(74 + (1 - ny) * 24);
-          rgba[idx + 3] = 235;
+          rgba[idx] = Math.round(26 + (1 - ny) * 10);
+          rgba[idx + 1] = Math.round(33 + (1 - ny) * 12);
+          rgba[idx + 2] = Math.round(52 + (1 - ny) * 16);
+          rgba[idx + 3] = 236;
         }
       } else {
         if (isBorder) {
-          rgba[idx] = 110;
-          rgba[idx + 1] = 104;
-          rgba[idx + 2] = 185;
-          rgba[idx + 3] = 150;
+          rgba[idx] = 255;
+          rgba[idx + 1] = 255;
+          rgba[idx + 2] = 255;
+          rgba[idx + 3] = 44;
         } else {
-          rgba[idx] = Math.round(14 + (1 - ny) * 8);
-          rgba[idx + 1] = Math.round(18 + (1 - ny) * 10);
-          rgba[idx + 2] = Math.round(36 + (1 - ny) * 14);
-          rgba[idx + 3] = 205;
+          rgba[idx] = Math.round(14 + (1 - ny) * 6);
+          rgba[idx + 1] = Math.round(18 + (1 - ny) * 7);
+          rgba[idx + 2] = Math.round(28 + (1 - ny) * 9);
+          rgba[idx + 3] = 214;
         }
       }
     }
@@ -4478,17 +4696,54 @@ function generateGlassSidebarPng(w = 64, h = 64) {
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const idx = (y * w + x) * 4;
+      const isOuter = x === 0 || y === 0 || y === h - 1;
       if (x === w - 1) {
-        // Sağ kenarda parlak aurora şerit çizgi
         rgba[idx] = 124;
-        rgba[idx + 1] = 115;
+        rgba[idx + 1] = 140;
         rgba[idx + 2] = 245;
-        rgba[idx + 3] = 155;
+        rgba[idx + 3] = 95;
+      } else if (isOuter) {
+        rgba[idx] = 255;
+        rgba[idx + 1] = 255;
+        rgba[idx + 2] = 255;
+        rgba[idx + 3] = 36;
+      } else {
+        rgba[idx] = 10;
+        rgba[idx + 1] = 13;
+        rgba[idx + 2] = 22;
+        rgba[idx + 3] = 216;
+      }
+    }
+  }
+  return encodeRgbaPng(w, h, rgba);
+}
+
+function generateLoadingCardPng(w = 320, h = 148) {
+  const rgba = Buffer.alloc(w * h * 4);
+  const rCorner = 14;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const dx = Math.max(0, rCorner - Math.min(x, w - 1 - x));
+      const dy = Math.max(0, rCorner - Math.min(y, h - 1 - y));
+      const dist = Math.hypot(dx, dy);
+      if (dx > 0 && dy > 0 && dist > rCorner) continue;
+      const idx = (y * w + x) * 4;
+      const isEdge =
+        x === 0 ||
+        y === 0 ||
+        x === w - 1 ||
+        y === h - 1 ||
+        (dx > 0 && dy > 0 && dist >= rCorner - 1.3);
+      if (isEdge) {
+        rgba[idx] = 255;
+        rgba[idx + 1] = 255;
+        rgba[idx + 2] = 255;
+        rgba[idx + 3] = 48;
       } else {
         rgba[idx] = 9;
-        rgba[idx + 1] = 13;
-        rgba[idx + 2] = 26;
-        rgba[idx + 3] = 205;
+        rgba[idx + 1] = 12;
+        rgba[idx + 2] = 22;
+        rgba[idx + 3] = 218;
       }
     }
   }
@@ -4651,7 +4906,81 @@ function buildLumoraMenuPackZip(destZipPath) {
   zip.writeZip(destZipPath);
 }
 
-// LabyMod / Badlion tarzı sol cam menü + açılış fade-in animasyonu + 3D canlı oyuncu karakterli FancyMenu v3 düzeni
+function patchFancyMenuOptions(fmRoot) {
+  const fmOptsPath = path.join(fmRoot, 'options.txt');
+  const desiredBySection = {
+    customization: {
+      "B:modpack_mode": "'true'",
+      "B:show_customization_overlay": "'false'",
+      "B:advanced_customization_mode": "'false'"
+    },
+    window: {
+      "S:custom_window_title": "'Lumora Client'"
+    }
+  };
+
+  let raw = '';
+  if (fs.existsSync(fmOptsPath)) {
+    raw = fs.readFileSync(fmOptsPath, 'utf8');
+  } else {
+    raw = '##[general]\n\nB:enable_custom_loading_screen = \'true\';\n\n##[customization]\n\n##[window]\n';
+  }
+
+  const lines = raw.split(/\r?\n/);
+  const seenInSection = { customization: new Set(), window: new Set() };
+  let curSection = '';
+
+  const flushMissingFor = (sec, out) => {
+    if (!desiredBySection[sec]) return;
+    for (const [key, val] of Object.entries(desiredBySection[sec])) {
+      if (!seenInSection[sec].has(key)) {
+        out.push(`${key} = ${val};`);
+        seenInSection[sec].add(key);
+      }
+    }
+  };
+
+  const outLines = [];
+  for (const line of lines) {
+    const secMatch = line.match(/^\s*##\[([^\]]+)\]\s*$/);
+    if (secMatch) {
+      if (curSection) flushMissingFor(curSection, outLines);
+      curSection = secMatch[1].trim().toLowerCase();
+      outLines.push(line);
+      continue;
+    }
+
+    if (curSection && desiredBySection[curSection]) {
+      let replaced = false;
+      for (const [key, val] of Object.entries(desiredBySection[curSection])) {
+        const keyRe = new RegExp(`^\\s*${key.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}\\s*=`);
+        if (keyRe.test(line)) {
+          outLines.push(`${key} = ${val};`);
+          seenInSection[curSection].add(key);
+          replaced = true;
+          break;
+        }
+      }
+      if (replaced) continue;
+    }
+    outLines.push(line);
+  }
+  if (curSection) flushMissingFor(curSection, outLines);
+
+  for (const sec of Object.keys(desiredBySection)) {
+    const missingAny = Object.keys(desiredBySection[sec]).some((k) => !seenInSection[sec].has(k));
+    if (missingAny) {
+      outLines.push('');
+      outLines.push(`##[${sec}]`);
+      outLines.push('');
+      flushMissingFor(sec, outLines);
+    }
+  }
+
+  fs.writeFileSync(fmOptsPath, outLines.join('\n'), 'utf8');
+}
+
+// LabyMod / Badlion tarzı sol cam menü + 3D canlı oyuncu karakterli FancyMenu v3 düzeni
 function writeLumoraFancyMenuLayout(instDir) {
   const fmRoot = path.join(instDir, 'config', 'fancymenu');
   const assetsDir = path.join(fmRoot, 'assets');
@@ -4661,11 +4990,18 @@ function writeLumoraFancyMenuLayout(instDir) {
 
   fs.writeFileSync(path.join(assetsDir, 'lumora_logo.png'), generateLumoraLogoPng(320, 92));
   fs.writeFileSync(path.join(assetsDir, 'lumora_sidebar.png'), generateGlassSidebarPng(64, 64));
+  fs.writeFileSync(path.join(assetsDir, 'lumora_loading_card.png'), generateLoadingCardPng(320, 148));
   fs.writeFileSync(path.join(assetsDir, 'lumora_btn_normal.png'), generateModernButtonPng('normal', 200, 24));
   fs.writeFileSync(path.join(assetsDir, 'lumora_btn_hover.png'), generateModernButtonPng('highlighted', 200, 24));
   fs.writeFileSync(path.join(assetsDir, 'lumora_btn_play.png'), generateModernButtonPng('primary', 200, 26));
   fs.writeFileSync(path.join(assetsDir, 'lumora_btn_play_hover.png'), generateModernButtonPng('primary_hover', 200, 26));
 
+  const heroSrc = path.join(__dirname, 'assets', 'hero-bg.png');
+  if (fs.existsSync(heroSrc)) {
+    fs.copyFileSync(heroSrc, path.join(assetsDir, 'lumora_bg.png'));
+  }
+
+  const hasHeroBg = fs.existsSync(path.join(assetsDir, 'lumora_bg.png'));
   const nowTs = Date.now();
   const layoutContent = `type = fancymenu_layout
 
@@ -4685,7 +5021,22 @@ customization {
   action = backgroundoptions
   keepaspectratio = false
 }
+${
+  hasHeroBg
+    ? `
+[background_animation:lumora_scene_bg] {
+  path = [source:local]/config/fancymenu/assets/lumora_bg.png
+  is_animated = false
+  keepaspectratio = false
+}
 
+customization {
+  action = setbackground
+  background = lumora_scene_bg
+}
+`
+    : ''
+}
 scroll_list_customization {
   preserve_scroll_list_header_footer_aspect_ratio = true
   render_scroll_list_header_shadow = true
@@ -4703,12 +5054,12 @@ element {
   instance_identifier = lumora_left_glass_panel
   appearance_delay = no_delay
   fade_in_v2 = first_time
-  fade_in_speed = 1.4
+  fade_in_speed = 1.6
   fade_out = false
   orientation = top-left
   x = 0
   y = 0
-  width = 192
+  width = 196
   height = 100%
   is_hidden = false
 }
@@ -4720,13 +5071,13 @@ element {
   element_type = image
   instance_identifier = lumora_brand_logo
   appearance_delay = first_time
-  appearance_delay_seconds = 0.15
+  appearance_delay_seconds = 0.1
   fade_in_v2 = first_time
-  fade_in_speed = 1.2
+  fade_in_speed = 1.4
   fade_out = false
   orientation = top-left
-  x = 16
-  y = 22
+  x = 18
+  y = 20
   width = 160
   height = 46
   is_hidden = false
@@ -4737,7 +5088,7 @@ element {
   auto_cape = true
   slim = false
   skin_source = [source:local]/config/fancymenu/assets/lumora_logo.png
-  scale = 52
+  scale = 62
   parrot = false
   crouching = false
   follow_mouse = true
@@ -4745,19 +5096,19 @@ element {
   headrotationx = 0.0
   headrotationy = 0.0
   bodyrotationx = 0.0
-  bodyrotationy = -20.0
+  bodyrotationy = -22.0
   element_type = player_entity_v2
   instance_identifier = lumora_3d_player
   appearance_delay = first_time
-  appearance_delay_seconds = 0.25
+  appearance_delay_seconds = 0.2
   fade_in_v2 = first_time
-  fade_in_speed = 1.1
+  fade_in_speed = 1.3
   fade_out = false
   orientation = mid-right
-  x = -125
+  x = -126
   y = -48
-  width = 64
-  height = 110
+  width = 72
+  height = 128
   is_hidden = false
 }
 
@@ -4771,13 +5122,13 @@ vanilla_button {
   nine_slice_custom_background = false
   instance_identifier = mc_titlescreen_singleplayer_button
   appearance_delay = first_time
-  appearance_delay_seconds = 0.2
+  appearance_delay_seconds = 0.15
   fade_in_v2 = first_time
-  fade_in_speed = 1.4
+  fade_in_speed = 1.5
   orientation = mid-left
   x = 18
   y = -58
-  width = 156
+  width = 160
   height = 24
   is_hidden = false
 }
@@ -4792,13 +5143,13 @@ vanilla_button {
   nine_slice_custom_background = false
   instance_identifier = mc_titlescreen_multiplayer_button
   appearance_delay = first_time
-  appearance_delay_seconds = 0.28
+  appearance_delay_seconds = 0.22
   fade_in_v2 = first_time
-  fade_in_speed = 1.4
+  fade_in_speed = 1.5
   orientation = mid-left
   x = 18
   y = -28
-  width = 156
+  width = 160
   height = 24
   is_hidden = false
 }
@@ -4813,13 +5164,13 @@ vanilla_button {
   nine_slice_custom_background = false
   instance_identifier = mc_titlescreen_options_button
   appearance_delay = first_time
-  appearance_delay_seconds = 0.36
+  appearance_delay_seconds = 0.29
   fade_in_v2 = first_time
-  fade_in_speed = 1.4
+  fade_in_speed = 1.5
   orientation = mid-left
   x = 18
   y = 2
-  width = 156
+  width = 160
   height = 24
   is_hidden = false
 }
@@ -4834,13 +5185,13 @@ vanilla_button {
   nine_slice_custom_background = false
   instance_identifier = mc_titlescreen_quit_button
   appearance_delay = first_time
-  appearance_delay_seconds = 0.44
+  appearance_delay_seconds = 0.36
   fade_in_v2 = first_time
-  fade_in_speed = 1.4
+  fade_in_speed = 1.5
   orientation = mid-left
   x = 18
   y = 32
-  width = 156
+  width = 160
   height = 24
   is_hidden = false
 }
@@ -4882,15 +5233,8 @@ vanilla_button {
 `;
   fs.writeFileSync(path.join(customDir, LUMORA_FM_LAYOUT_FILE), layoutContent, 'utf8');
 
-  // Üstteki FancyMenu düzenleme çubuğunu varsayılan olarak gizle (temiz client görünümü)
-  const fmOptsPath = path.join(fmRoot, 'options.txt');
-  if (!fs.existsSync(fmOptsPath)) {
-    fs.writeFileSync(
-      fmOptsPath,
-      '##[general]\nB:show_customization_overlay = false;\nB:enable_custom_loading_screen = true;\n',
-      'utf8'
-    );
-  }
+  // Üstteki FancyMenu düzenleme çubuğunu kesin olarak gizle (hem yeni hem mevcut options.txt dosyaları)
+  patchFancyMenuOptions(fmRoot);
 }
 
 function hasFancyMenuInstalled(instDir) {
@@ -4905,10 +5249,12 @@ function hasDrippyLoadingInstalled(instDir) {
   return fs.readdirSync(modsDir).some((f) => /drippy/i.test(f) && /\.jar$/i.test(f));
 }
 
-// Drippy Loading Screen modunu karanlık Lumora Aurora yükleme ekranına dönüştürür (kırmızı Mojang ekranını kaldırır)
+// Drippy Loading Screen modunu manzaralı Lumora Client yükleme ekranına dönüştürür (kırmızı Mojang ekranını kaldırır)
 function writeLumoraDrippyLoadingLayout(instDir) {
   const customDir = path.join(instDir, 'config', 'fancymenu', 'customization');
+  const assetsDir = path.join(instDir, 'config', 'fancymenu', 'assets');
   fs.mkdirSync(customDir, { recursive: true });
+  const hasHeroBg = fs.existsSync(path.join(assetsDir, 'lumora_bg.png'));
   const nowTs = Date.now();
   const content = `type = fancymenu_layout
 
@@ -4927,15 +5273,49 @@ customization {
   action = backgroundoptions
   keepaspectratio = false
 }
-
-customization {
-  action = setbackgroundcolor
-  color = #090D1A
+${
+  hasHeroBg
+    ? `
+[background_animation:lumora_loading_bg] {
+  path = [source:local]/config/fancymenu/assets/lumora_bg.png
+  is_animated = false
+  keepaspectratio = false
 }
 
+customization {
+  action = setbackground
+  background = lumora_loading_bg
+}
+`
+    : `
+customization {
+  action = setbackgroundcolor
+  color = #090D16
+}
+`
+}
 vanilla_button {
   instance_identifier = mojang_logo
   is_hidden = true
+}
+
+element {
+  source = [source:local]/config/fancymenu/assets/lumora_loading_card.png
+  repeat_texture = false
+  nine_slice_texture = true
+  nine_slice_border_x = 16
+  nine_slice_border_y = 16
+  element_type = image
+  instance_identifier = lumora_loading_panel
+  appearance_delay = no_delay
+  fade_in_v2 = no_fading
+  fade_out = false
+  orientation = mid-centered
+  x = -160
+  y = -76
+  width = 320
+  height = 148
+  is_hidden = false
 }
 
 element {
@@ -4949,7 +5329,7 @@ element {
   fade_out = false
   orientation = mid-centered
   x = -110
-  y = -48
+  y = -52
   width = 220
   height = 63
   is_hidden = false
@@ -4958,13 +5338,13 @@ element {
 vanilla_button {
   instance_identifier = progress_bar
   orientation = mid-centered
-  x = -120
-  y = 38
-  width = 240
+  x = -124
+  y = 32
+  width = 248
   height = 10
-  bar_color = #20D6A8
-  background_color = #171D34
-  border_color = #7C5CFF
+  bar_color = #637BFF
+  background_color = #141926
+  border_color = #2B344D
   is_hidden = false
 }
 `;

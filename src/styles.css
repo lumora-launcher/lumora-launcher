@@ -1124,8 +1124,9 @@ select.inst-ram-select:hover { border-color: var(--accent); }
 .flex-1 { flex: 1; }
 .sort-select { width: 175px; }
 .modrinth-filter-row {
-  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
 }
+.modrinth-filter-right { display: flex; align-items: center; gap: 10px; }
 .modrinth-filter-info { font-size: 12px; color: var(--accent-2); font-weight: 600; }
 .modrinth-count-info { font-size: 12px; color: var(--muted); font-weight: 600; }
 .modrinth-load-more-wrap { padding: 4px 0 26px; }
@@ -1143,7 +1144,18 @@ select.inst-ram-select:hover { border-color: var(--accent); }
   padding: 14px; border-radius: 14px;
   background: var(--panel); border: 1px solid var(--panel-border);
   display: flex; gap: 12px; align-items: flex-start;
+  cursor: pointer;
   transition: all .2s ease;
+}
+.mr-compat-pill {
+  display: inline-block; padding: 1px 7px; border-radius: 99px; font-size: 10px; font-weight: 700;
+  margin-left: 6px; vertical-align: middle;
+}
+.mr-compat-pill.exact {
+  background: rgba(34, 197, 94, 0.14); color: #6ee7b7; border: 1px solid rgba(34, 197, 94, 0.3);
+}
+.mr-compat-pill.other {
+  background: rgba(255, 184, 77, 0.14); color: #fbbf24; border: 1px solid rgba(255, 184, 77, 0.3);
 }
 .mr-card:hover { border-color: rgba(255,255,255,0.2); background: var(--panel-hover); }
 .mr-icon {
@@ -1990,3 +2002,269 @@ html[data-channel="beta"] .update-popup-icon {
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.error { border-color: var(--danger); }
+
+/* ============================================================
+   KAR YAĞIŞI & SADE (NEONSUZ) COHESIVE GÖRÜNÜM MODU (v2.0.1)
+   ============================================================ */
+.snow-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.78;
+  transition: opacity .35s ease;
+}
+html[data-snow="off"] .snow-canvas,
+html[data-animations="off"] .snow-canvas {
+  opacity: 0;
+  display: none;
+}
+
+/* Sade & Uyumlu Mod (Varsayılan — Neon karmaşası kapalı) */
+html[data-neon="off"][data-theme="aurora"] {
+  --accent: #5f75ee;
+  --accent-2: #8fa2ff;
+  --accent-glow: rgba(95, 117, 238, 0.24);
+}
+html[data-neon="off"][data-theme="emerald"] {
+  --accent: #369d78;
+  --accent-2: #6ec2a2;
+  --accent-glow: rgba(54, 157, 120, 0.24);
+}
+html[data-neon="off"][data-theme="nether"] {
+  --accent: #c95858;
+  --accent-2: #df8976;
+  --accent-glow: rgba(201, 88, 88, 0.24);
+}
+html[data-neon="off"][data-theme="cyber"] {
+  --accent: #9567d8;
+  --accent-2: #b997eb;
+  --accent-glow: rgba(149, 103, 216, 0.24);
+}
+html[data-neon="off"][data-theme="frost"] {
+  --accent: #4c9ed9;
+  --accent-2: #7dbde8;
+  --accent-glow: rgba(76, 158, 217, 0.24);
+}
+
+html[data-neon="off"] .blob,
+html[data-neon="off"] .particles {
+  display: none;
+}
+html[data-neon="off"] .hero-scene-tint {
+  opacity: 0.16;
+}
+html[data-neon="off"] .hero-scene-vignette {
+  background:
+    linear-gradient(96deg, rgba(8, 10, 16, 0.9) 0%, rgba(8, 10, 16, 0.66) 46%, rgba(8, 10, 16, 0.26) 100%),
+    linear-gradient(180deg, rgba(8, 10, 16, 0.6) 0%, transparent 24%, rgba(8, 10, 16, 0.86) 100%);
+}
+html[data-neon="off"] .titlebar {
+  background: rgba(10, 12, 19, 0.86);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+html[data-neon="off"][data-channel="beta"] .titlebar {
+  background: rgba(10, 12, 19, 0.86);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+html[data-neon="off"][data-channel="beta"] .titlebar::before {
+  display: none;
+}
+html[data-neon="off"][data-channel="beta"] .logo {
+  background: linear-gradient(135deg, var(--accent), #4052b5);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+html[data-neon="off"][data-channel="beta"] .beta-pill,
+html[data-neon="off"][data-channel="beta"] .beta-hero-pill,
+html[data-neon="off"][data-channel="beta"] .verified-pill {
+  color: #d6c08d;
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.13);
+  box-shadow: none;
+}
+html[data-neon="off"] .eyebrow {
+  color: rgba(210, 220, 245, 0.72);
+}
+html[data-neon="off"] .gradient-text {
+  background: none;
+  -webkit-background-clip: initial;
+  background-clip: initial;
+  color: var(--accent-2);
+}
+html[data-neon="off"] .play-btn {
+  background: linear-gradient(180deg, var(--accent), #4357c9);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42);
+}
+html[data-neon="off"] .play-btn:hover {
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+}
+html[data-neon="off"] .play-shimmer {
+  display: none;
+}
+html[data-neon="off"] .nav-btn.primary-nav.active::after {
+  background: var(--accent-2);
+  box-shadow: none;
+}
+html[data-neon="off"] .auth-tab.active,
+html[data-neon="off"] .sub-tab.active,
+html[data-neon="off"] .loader-pill.active {
+  background: var(--accent);
+  box-shadow: none;
+}
+html[data-neon="off"] .skin-hint-pill {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+html[data-neon="off"] .telemetry-strip .stat-icon {
+  color: rgba(226, 232, 248, 0.86);
+}
+html[data-neon="off"] .character-aura {
+  background: radial-gradient(circle, rgba(200, 215, 255, 0.14), transparent 72%);
+}
+html[data-neon="off"] .character-pedestal {
+  background: radial-gradient(ellipse at center, rgba(210, 222, 255, 0.18), rgba(140, 160, 215, 0.08) 52%, transparent 76%);
+  box-shadow: none;
+}
+
+/* ---------- Mod Detay & API Bağımlılıkları Modalı ---------- */
+.modal-mod-detail {
+  width: min(740px, 94vw);
+  max-height: 86vh;
+  overflow-y: auto;
+  border-color: var(--panel-border);
+  gap: 14px;
+}
+.mod-detail-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.mod-detail-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  flex: 1;
+}
+.mod-detail-icon {
+  width: 60px;
+  height: 60px;
+  border-radius: 14px;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.06);
+  flex-shrink: 0;
+}
+.mod-detail-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.mod-detail-title-wrap h3 {
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+.mod-detail-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.mod-deps-box {
+  padding: 12px 14px;
+  border-radius: 13px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid var(--panel-border);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.mod-deps-head strong { font-size: 13px; }
+.mod-deps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 190px;
+  overflow-y: auto;
+}
+.mod-dep-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.mod-dep-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+.mod-dep-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.06);
+  flex-shrink: 0;
+}
+.mod-dep-meta { min-width: 0; }
+.mod-dep-meta strong {
+  display: block;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mod-dep-meta small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mod-dep-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.mod-detail-specs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+.mod-detail-body {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 13px;
+  line-height: 1.6;
+  color: rgba(238, 240, 247, 0.88);
+  white-space: pre-wrap;
+  max-height: 230px;
+  overflow-y: auto;
+  user-select: text;
+}
+.mod-detail-body::-webkit-scrollbar,
+.mod-deps-list::-webkit-scrollbar,
+.modal-mod-detail::-webkit-scrollbar { width: 6px; }
+.mod-detail-body::-webkit-scrollbar-thumb,
+.mod-deps-list::-webkit-scrollbar-thumb,
+.modal-mod-detail::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.14); border-radius: 6px; }

@@ -87,6 +87,7 @@ contextBridge.exposeInMainWorld('api', {
 
   // Modrinth API
   modrinthSearch: (opts) => ipcRenderer.invoke('modrinth:search', opts),
+  modrinthProjectDetails: (opts) => ipcRenderer.invoke('modrinth:projectDetails', opts),
   modrinthInstall: (opts) => ipcRenderer.invoke('modrinth:install', opts),
   modrinthCheckUpdates: (opts) => ipcRenderer.invoke('modrinth:checkUpdates', opts),
   modrinthApplyUpdates: (opts) => ipcRenderer.invoke('modrinth:applyUpdates', opts),

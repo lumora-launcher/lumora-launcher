@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="tr" data-theme="aurora" data-layout="modern">
+<html lang="tr" data-theme="aurora" data-layout="modern" data-neon="off" data-snow="on">
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy"
@@ -42,6 +42,7 @@
       <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
     </div>
   </div>
+  <canvas id="snowCanvas" class="snow-canvas"></canvas>
 
   <!-- Üst Oyun İstemcisi Başlık Çubuğu & Navigasyon -->
   <header class="titlebar">
@@ -51,7 +52,7 @@
       </div>
       <span class="brand-name">Lumora</span>
       <span class="beta-pill" id="betaChannelBadge" title="Beta Önizleme Kanalı — Normal sürümden bağımsız kurulur">🧪 BETA</span>
-      <span class="version-pill" id="appVersionBadge" title="Güncellemeleri kontrol et">v2.0.0-beta</span>
+      <span class="version-pill" id="appVersionBadge" title="Güncellemeleri kontrol et">v2.0.1-beta</span>
     </div>
 
     <nav class="sidebar main-nav">
@@ -110,13 +111,6 @@
           <option value="fr">🇫🇷 FR</option>
           <option value="pt">🇧🇷 PT</option>
         </select>
-        <div class="theme-dots" title="Hızlı Tema Değiştir">
-          <button class="theme-dot" data-quick-theme="aurora" title="Aurora (Mor & Turkuaz)" style="--dot1:#7c5cff;--dot2:#20d6a8"></button>
-          <button class="theme-dot" data-quick-theme="emerald" title="Zümrüt (Creeper Yeşili)" style="--dot1:#10b981;--dot2:#84cc16"></button>
-          <button class="theme-dot" data-quick-theme="nether" title="Nether (Kızıl & Ateş)" style="--dot1:#ff4d4d;--dot2:#ff9f1c"></button>
-          <button class="theme-dot" data-quick-theme="cyber" title="Cyberpunk (Neon Pembe & Mavi)" style="--dot1:#ff2a85;--dot2:#00f0ff"></button>
-          <button class="theme-dot" data-quick-theme="frost" title="Buzul (Safir & Gökyüzü)" style="--dot1:#38bdf8;--dot2:#818cf8"></button>
-        </div>
       </div>
 
       <button type="button" class="topbar-avatar-btn" id="topbarAvatarBtn" title="Skin Stüdyosunu Aç">
@@ -487,7 +481,10 @@
 
           <div class="modrinth-filter-row">
             <span class="modrinth-filter-info" id="modrinthFilterBadge">Filtre: Minecraft 1.21.4 · Fabric</span>
-            <span class="modrinth-count-info" id="modrinthCountBadge"></span>
+            <div class="modrinth-filter-right">
+              <button type="button" class="chip active" id="btnModrinthStrictToggle">🌐 Tüm Sürümler Dahil</button>
+              <span class="modrinth-count-info" id="modrinthCountBadge"></span>
+            </div>
           </div>
         </div>
 
@@ -807,6 +804,29 @@
               <label class="switch"><input type="checkbox" id="splashEnabled" checked /><span></span></label>
             </div>
           </div>
+
+          <div class="card glass wide" id="effectsCard">
+            <div class="card-head">
+              <div>
+                <h3 id="effectsCardTitle">✨ Neon Parıltı & Kış Atmosferi</h3>
+                <small class="hint" id="effectsCardSub">Sade koyu görünüm veya canlı neon efektleri ile kar yağışını isteğine göre açıp kapat</small>
+              </div>
+            </div>
+            <div class="toggle-row">
+              <div>
+                <div class="toggle-title" id="neonToggleTitle">✨ Neon Parıltı & Canlı Renk Efektleri</div>
+                <small class="hint" id="neonToggleHint">Kapalıyken sade ve göz yormayan koyu görünüm kullanılır; açıldığında renkli parıltılar aktif olur</small>
+              </div>
+              <label class="switch"><input type="checkbox" id="neonEffectsEnabled" /><span></span></label>
+            </div>
+            <div class="toggle-row">
+              <div>
+                <div class="toggle-title" id="snowToggleTitle">❄️ Yılbaşı / Kış Kar Yağışı</div>
+                <small class="hint" id="snowToggleHint">Arka plan sahnesinde yumuşak ve hafif kar taneleri yağar</small>
+              </div>
+              <label class="switch"><input type="checkbox" id="snowEnabled" checked /><span></span></label>
+            </div>
+          </div>
         </div>
 
         <div class="save-bar">
@@ -828,7 +848,7 @@
                 <div>
                   <div class="update-ver-line">
                     <h3>Lumora Launcher</h3>
-                    <span class="badge" id="currentVerText">v2.0.0-beta</span>
+                    <span class="badge" id="currentVerText">v2.0.1-beta</span>
                     <span class="verified-pill" id="releaseChannelPill">✓ Resmi Sürüm</span>
                   </div>
                   <p class="sub-sm" id="updateStatusTitle">Güncellemeler resmi GitHub sunucusu üzerinden otomatik denetlenir.</p>
@@ -1175,6 +1195,44 @@
       <h3 id="dropOverlayTitle">Dosyayı Buraya Bırak</h3>
       <p id="dropOverlaySub">.jar (Mod), .zip (Shader / Kaynak Paketi) veya .mrpack (Modpack) dosyalarını otomatik kur</p>
       <span class="badge" id="dropOverlayTarget">Aktif profile kurulacak</span>
+    </div>
+  </div>
+
+  <!-- Mod Detay & API Bağımlılıkları Modalı -->
+  <div class="modal-backdrop hidden" id="modDetailModal">
+    <div class="modal-card modal-mod-detail glass">
+      <div class="modal-head mod-detail-head">
+        <div class="mod-detail-title-wrap">
+          <img id="modDetailIcon" class="mod-detail-icon" src="" alt="" />
+          <div>
+            <div class="mod-detail-badges">
+              <span class="badge" id="modDetailTypeBadge">MOD</span>
+              <span class="badge" id="modDetailCompatBadge">Uyumlu</span>
+            </div>
+            <h3 id="modDetailTitle">Mod Adı</h3>
+            <small class="hint" id="modDetailMeta">—</small>
+          </div>
+        </div>
+        <div class="mod-detail-top-actions">
+          <button type="button" class="ghost-btn" id="btnModDetailOpenWeb">Modrinth ↗</button>
+          <button type="button" class="play-btn sm-btn" id="btnModDetailInstall"><span class="play-label">İndir</span></button>
+          <button type="button" class="icon-btn" id="btnModDetailClose" title="Kapat">✕</button>
+        </div>
+      </div>
+
+      <div class="mod-deps-box" id="modDetailDepsSection">
+        <div class="mod-deps-head">
+          <strong id="modDetailDepsTitle">🧩 Gerekli API & Bağımlılık Modları</strong>
+        </div>
+        <div class="mod-deps-list" id="modDetailDepsList"></div>
+      </div>
+
+      <div class="mod-detail-specs">
+        <span class="hint" id="modDetailLoaders"></span>
+        <span class="hint" id="modDetailVersions"></span>
+      </div>
+
+      <div class="mod-detail-body" id="modDetailBody"></div>
     </div>
   </div>
 
