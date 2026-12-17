@@ -94,6 +94,12 @@ contextBridge.exposeInMainWorld('api', {
   modrinthInstallFpsPack: (opts) => ipcRenderer.invoke('modrinth:installFpsPack', opts),
   onModrinthStatus: on('modrinth:status'),
 
+  // CurseForge API
+  curseforgeSearch: (opts) => ipcRenderer.invoke('curseforge:search', opts),
+  curseforgeProjectDetails: (opts) => ipcRenderer.invoke('curseforge:projectDetails', opts),
+  curseforgeInstallMod: (opts) => ipcRenderer.invoke('curseforge:installMod', opts),
+  curseforgeInstallModpack: (opts) => ipcRenderer.invoke('curseforge:installModpack', opts),
+
   // Oyun başlatma & olaylar
   launch: (s) => ipcRenderer.invoke('game:launch', s),
   onLog: on('game:log'),

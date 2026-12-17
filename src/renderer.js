@@ -1812,13 +1812,32 @@ $('btnCheckModUpdates').onclick = async () => {
   }
 };
 
-// ---------------- Modrinth Mağazası Arama & Kurulum (Geniş Havuz + Sayfalama + Detay Modalı) ----------------
+// ---------------- Çift Kaynaklı Mağaza (Modrinth + CurseForge) & Detay Modalı ----------------
 let lastModrinthHits = [];
 let modrinthStrictOnly = false;
+let currentStoreSource = 'modrinth';
+
+function showModpackProgressBanner(label, task, total) {
+  const wrap = $('modpackProgressBanner');
+  if (!wrap) return;
+  wrap.classList.remove('hidden');
+  const pct = total > 0 ? Math.min(100, Math.round((task / total) * 100)) : 0;
+  $('mpProgLabel').textContent = `${label || i18nT('mr_installing_pack')} (${task}/${total})`;
+  $('mpProgPct').textContent = `${pct}%`;
+  const bar = $('mpProgBar');
+  bar.style.width = `${pct}%`;
+  bar.classList.toggle('indeterminate', !total);
+}
+
+function hideModpackProgressBanner() {
+  const wrap = $('modpackProgressBanner');
+  if (wrap) wrap.classList.add('hidden');
+}
 
 function updateModrinthFilterBadge() {
   const inst = getActiveInstance();
   if (!inst) return;
+  const srcLabel = currentStoreSource === 'curseforge' ? 'CurseForge' : 'Modrinth';
   const typeLabel =
     currentModrinthType === 'modpack'
       ? i18nT('mr_tab_modpack')
@@ -1827,8 +1846,24 @@ function updateModrinthFilterBadge() {
       : currentModrinthType === 'resourcepack'
       ? i18nT('mr_tab_rp')
       : `Mod (${LOADER_LABELS[inst.loader]})`;
-  $('modrinthFilterBadge').textContent = `${inst.name} · MC ${inst.mcVersion} · ${typeLabel}`;
+  const scope =
+    currentModrinthType === 'modpack' && !modrinthStrictOnly
+      ? `${srcLabel} · ${typeLabel}`
+      : `${srcLabel} · ${inst.name} · MC ${inst.mcVersion} · ${typeLabel}`;
+  $('modrinthFilterBadge').textContent = scope;
 }
+
+document.querySelectorAll('#storeSourceTabs .sub-tab').forEach((tab) => {
+  tab.onclick = () => {
+    document.querySelectorAll('#storeSourceTabs .sub-tab').forEach((t) => t.classList.remove('active'));
+    tab.classList.add('active');
+    currentStoreSource = tab.dataset.source === 'curseforge' ? 'curseforge' : 'modrinth';
+    const catChips = $('modrinthCategoryChips');
+    if (catChips) catChips.classList.toggle('hidden', currentStoreSource === 'curseforge');
+    updateModrinthFilterBadge();
+    runModrinthSearch(false);
+  };
+});
 
 document.querySelectorAll('#modrinthTypeTabs .sub-tab').forEach((tab) => {
   tab.onclick = () => {
@@ -1870,14 +1905,98 @@ if ($('btnModrinthStrictToggle')) {
   };
 }
 
+async function executeStoreInstall(hit, pType, onBusyChange) {
+  const src = hit.source || currentStoreSource || 'modrinth';
+  if (pType === 'modpack') {
+    onBusyChange(true, i18nT('btn_installing_pack'));
+    showModpackProgressBanner(hit.title, 0, 1);
+    const res =
+      src === 'curseforge'
+        ? await window.api.curseforgeInstallModpack({
+            modId: hit.cfId || hit.project_id,
+            title: hit.title,
+            websiteUrl: hit.websiteUrl || ''
+          })
+        : await window.api.modrinthInstallModpack({
+            projectId: hit.project_id,
+            title: hit.title
+          });
+    setTimeout(hideModpackProgressBanner, 1800);
+    if (!res.ok) {
+      onBusyChange(false, i18nT('btn_install_pack'));
+      toast(res.error, true);
+      if (res.manualUrl) window.api.openExternal(res.manualUrl);
+      return false;
+    }
+    const instObj = res.instance || res;
+    activeInstanceId = instObj.id;
+    onBusyChange(false, i18nT('btn_pack_created'), true);
+    const failNote =
+      res.instance && res.instance.failedCount
+        ? ` (${res.instance.failedCount} dosya atlandı)`
+        : res.failedCount
+        ? ` (${res.failedCount} dosya atlandı)`
+        : '';
+    toast(`${instObj.name} ✓${failNote}`);
+    await refreshInstances();
+    if (res.manualDownloads && res.manualDownloads.length) {
+      openCurseForgeManualModal(instObj, res.manualDownloads);
+    }
+    return true;
+  }
+
+  const targetInst = getActiveInstance();
+  if (!targetInst) return false;
+  if (pType === 'mod' && (targetInst.loader === 'vanilla' || targetInst.loader === 'optifine')) {
+    toast(`${LOADER_LABELS[targetInst.loader]}: Fabric / Quilt / Forge / NeoForge`, true);
+    return false;
+  }
+
+  onBusyChange(true, i18nT('btn_installing'));
+  const res =
+    src === 'curseforge'
+      ? await window.api.curseforgeInstallMod({
+          instanceId: targetInst.id,
+          modId: hit.cfId || hit.project_id,
+          title: hit.title,
+          iconUrl: hit.icon_url,
+          projectType: pType,
+          websiteUrl: hit.websiteUrl || ''
+        })
+      : await window.api.modrinthInstall({
+          instanceId: targetInst.id,
+          projectId: hit.project_id,
+          title: hit.title,
+          iconUrl: hit.icon_url,
+          author: hit.author,
+          projectType: pType
+        });
+
+  if (!res.ok) {
+    onBusyChange(false, i18nT('btn_install'));
+    toast(res.error, true);
+    if (res.manualUrl) window.api.openExternal(res.manualUrl);
+    return false;
+  }
+
+  installedProjectIds.add(hit.project_id);
+  onBusyChange(false, i18nT('btn_just_installed'), true);
+  const extra = res.files && res.files.length > 1 ? ` (+${res.files.length - 1})` : '';
+  toast(`${hit.title} ✓${extra}`);
+  await refreshInstances();
+  return true;
+}
+
 function createModrinthCard(hit) {
   const card = document.createElement('div');
   card.className = 'mr-card';
   const isInstalled = installedProjectIds.has(hit.project_id);
+  const isCf = (hit.source || currentStoreSource) === 'curseforge';
   const compatPill =
     hit.compat === 'other'
       ? `<span class="mr-compat-pill other">${i18nT('mr_compat_other')}</span>`
       : '';
+  const srcPill = isCf ? `<span class="source-tag cf">CF</span>` : '';
 
   card.innerHTML = `
     <img class="mr-icon" src="${hit.icon_url || 'https://cdn.modrinth.com/placeholder.svg'}" alt="" />
@@ -1894,12 +2013,12 @@ function createModrinthCard(hit) {
       <p class="mr-desc"></p>
       <div class="mr-foot">
         <span>⬇ ${fmtNum(hit.downloads)} ${i18nT('lbl_downloads')}</span>
-        <span>${(hit.categories || []).slice(0, 3).join(' · ')}${compatPill}</span>
+        <span>${(hit.categories || []).slice(0, 3).join(' · ')}${compatPill}${srcPill}</span>
       </div>
     </div>
   `;
   card.querySelector('.mr-title').textContent = hit.title;
-  card.querySelector('.mr-author').textContent = `${i18nT('lbl_author')}: ${hit.author || 'Modrinth'}`;
+  card.querySelector('.mr-author').textContent = `${i18nT('lbl_author')}: ${hit.author || (isCf ? 'CurseForge' : 'Modrinth')}`;
   card.querySelector('.mr-desc').textContent = hit.description || '';
 
   const btn = card.querySelector('.mr-install-btn');
@@ -1908,54 +2027,11 @@ function createModrinthCard(hit) {
   }
   btn.onclick = async (ev) => {
     ev.stopPropagation();
-    if (currentModrinthType === 'modpack') {
-      btn.disabled = true;
-      btn.textContent = i18nT('btn_installing_pack');
-      const res = await window.api.modrinthInstallModpack({
-        projectId: hit.project_id,
-        title: hit.title
-      });
-      if (!res.ok) {
-        btn.disabled = false;
-        btn.textContent = i18nT('btn_install_pack');
-        return toast(res.error, true);
-      }
-      activeInstanceId = res.instance.id;
-      btn.className = 'mr-install-btn installed';
-      btn.textContent = i18nT('btn_pack_created');
-      toast(`${res.instance.name} ✓`);
-      await refreshInstances();
-      return;
-    }
-
-    const targetInst = getActiveInstance();
-    if (!targetInst) return;
-    if (currentModrinthType === 'mod' && (targetInst.loader === 'vanilla' || targetInst.loader === 'optifine')) {
-      toast(`${LOADER_LABELS[targetInst.loader]}: Fabric / Quilt / Forge / NeoForge`, true);
-      return;
-    }
-    btn.disabled = true;
-    btn.textContent = i18nT('btn_installing');
-    const res = await window.api.modrinthInstall({
-      instanceId: targetInst.id,
-      projectId: hit.project_id,
-      title: hit.title,
-      iconUrl: hit.icon_url,
-      author: hit.author,
-      projectType: currentModrinthType
+    await executeStoreInstall(hit, currentModrinthType, (busy, label, markDone) => {
+      btn.disabled = busy;
+      btn.textContent = label;
+      if (markDone) btn.className = 'mr-install-btn installed';
     });
-    if (!res.ok) {
-      btn.disabled = false;
-      btn.textContent = i18nT('btn_install');
-      toast(res.error, true);
-      return;
-    }
-    installedProjectIds.add(hit.project_id);
-    btn.className = 'mr-install-btn installed';
-    btn.textContent = i18nT('btn_just_installed');
-    const extra = res.files.length > 1 ? ` (+${res.files.length - 1})` : '';
-    toast(`${hit.title} ✓${extra}`);
-    await refreshInstances();
   };
 
   card.onclick = () => openModDetailModal(hit);
@@ -1969,10 +2045,11 @@ async function openModDetailModal(hit) {
   const modal = $('modDetailModal');
   if (!modal || !hit) return;
 
+  const src = hit.source || currentStoreSource || 'modrinth';
   const inst = getActiveInstance();
   $('modDetailIcon').src = hit.icon_url || 'https://cdn.modrinth.com/placeholder.svg';
   $('modDetailTitle').textContent = hit.title || '';
-  $('modDetailTypeBadge').textContent = String(currentModrinthType || 'mod').toUpperCase();
+  $('modDetailTypeBadge').textContent = `${String(currentModrinthType || 'mod').toUpperCase()}${src === 'curseforge' ? ' · CF' : ''}`;
   $('modDetailCompatBadge').textContent = '...';
   $('modDetailCompatBadge').className = 'badge';
   $('modDetailMeta').textContent = `⬇ ${fmtNum(hit.downloads)} · ${(hit.categories || []).slice(0, 4).join(' · ')}`;
@@ -1980,28 +2057,39 @@ async function openModDetailModal(hit) {
   $('modDetailVersions').textContent = '';
   $('modDetailBody').textContent = hit.description || '...';
   $('modDetailDepsList').innerHTML = `<div class="bento-empty">${i18nT('mr_scanning')}</div>`;
-  activeModDetailUrl = `https://modrinth.com/${currentModrinthType || 'mod'}/${hit.slug || hit.project_id}`;
+  activeModDetailUrl =
+    hit.websiteUrl || `https://modrinth.com/${currentModrinthType || 'mod'}/${hit.slug || hit.project_id}`;
+  const openWebBtn = $('btnModDetailOpenWeb');
+  if (openWebBtn) openWebBtn.textContent = src === 'curseforge' ? 'CurseForge ↗' : 'Modrinth ↗';
 
   const mainInstallBtn = $('btnModDetailInstall');
-  const setMainBtnState = (isInst, busy = false) => {
+  const setMainBtnState = (isInst, busy = false, customLabel = '') => {
     mainInstallBtn.disabled = busy;
     mainInstallBtn.classList.toggle('installed-detail', isInst);
-    mainInstallBtn.querySelector('.play-label').textContent = busy
-      ? i18nT('btn_installing')
-      : isInst
-      ? i18nT('btn_installed')
-      : currentModrinthType === 'modpack'
-      ? i18nT('btn_install_pack')
-      : i18nT('btn_install');
+    mainInstallBtn.querySelector('.play-label').textContent =
+      customLabel ||
+      (busy
+        ? i18nT('btn_installing')
+        : isInst
+        ? i18nT('btn_installed')
+        : currentModrinthType === 'modpack'
+        ? i18nT('btn_install_pack')
+        : i18nT('btn_install'));
   };
   setMainBtnState(installedProjectIds.has(hit.project_id), false);
 
   modal.classList.remove('hidden');
 
-  const res = await window.api.modrinthProjectDetails({
-    projectId: hit.project_id,
-    instanceId: inst ? inst.id : ''
-  });
+  const res =
+    src === 'curseforge'
+      ? await window.api.curseforgeProjectDetails({
+          modId: hit.cfId || hit.project_id,
+          instanceId: inst ? inst.id : ''
+        })
+      : await window.api.modrinthProjectDetails({
+          projectId: hit.project_id,
+          instanceId: inst ? inst.id : ''
+        });
   if (!res || !res.ok) {
     $('modDetailDepsList').innerHTML = `<div class="bento-empty">${(res && res.error) || 'Detay yüklenemedi'}</div>`;
     return;
@@ -2010,12 +2098,12 @@ async function openModDetailModal(hit) {
   const p = res.project;
   activeModDetailUrl = p.url || activeModDetailUrl;
   $('modDetailTitle').textContent = p.title || hit.title;
-  $('modDetailTypeBadge').textContent = String(p.projectType || 'mod').toUpperCase();
+  $('modDetailTypeBadge').textContent = `${String(p.projectType || 'mod').toUpperCase()}${src === 'curseforge' ? ' · CF' : ''}`;
   $('modDetailMeta').textContent = `⬇ ${fmtNum(p.downloads)} · ♥ ${fmtNum(p.followers)}${p.license ? ' · ' + p.license : ''}`;
 
   const compatBadge = $('modDetailCompatBadge');
   if (res.compatType === 'exact') {
-    compatBadge.textContent = inst ? `${inst.mcVersion} ✓` : i18nT('md_compat_exact');
+    compatBadge.textContent = inst && p.projectType !== 'modpack' ? `${inst.mcVersion} ✓` : i18nT('md_compat_exact');
     compatBadge.className = 'badge ok-badge';
   } else if (res.compatType === 'family') {
     compatBadge.textContent = i18nT('md_compat_family');
@@ -2042,46 +2130,25 @@ async function openModDetailModal(hit) {
   setMainBtnState(res.installed || installedProjectIds.has(p.id), false);
 
   mainInstallBtn.onclick = async () => {
-    const targetInst = getActiveInstance();
-    if (!targetInst) return;
-    if (p.projectType === 'modpack') {
-      setMainBtnState(false, true);
-      const r = await window.api.modrinthInstallModpack({ projectId: p.id, title: p.title });
-      if (!r.ok) {
-        setMainBtnState(false, false);
-        return toast(r.error, true);
-      }
-      activeInstanceId = r.instance.id;
-      setMainBtnState(true, false);
-      toast(`${r.instance.name} ✓`);
-      await refreshInstances();
-      return;
-    }
-    if (p.projectType === 'mod' && (targetInst.loader === 'vanilla' || targetInst.loader === 'optifine')) {
-      return toast(`${LOADER_LABELS[targetInst.loader]}: Fabric / Quilt / Forge / NeoForge`, true);
-    }
-    setMainBtnState(false, true);
-    const r = await window.api.modrinthInstall({
-      instanceId: targetInst.id,
-      projectId: p.id,
+    const detailHit = {
+      source: src,
+      project_id: p.id,
+      cfId: p.cfId,
+      slug: p.slug,
       title: p.title,
-      iconUrl: p.iconUrl,
+      icon_url: p.iconUrl,
       author: hit.author || p.slug,
-      projectType: p.projectType
+      websiteUrl: p.url
+    };
+    const ok = await executeStoreInstall(detailHit, p.projectType, (busy, label, markDone) => {
+      setMainBtnState(Boolean(markDone), busy, label);
     });
-    if (!r.ok) {
-      setMainBtnState(false, false);
-      return toast(r.error, true);
-    }
-    installedProjectIds.add(p.id);
-    setMainBtnState(true, false);
-    const extra = r.files.length > 1 ? ` (+${r.files.length - 1})` : '';
-    toast(`${p.title} ✓${extra}`);
-    await refreshInstances();
-    const cardBtn = document.querySelector(`.mr-install-btn[data-pid="${p.id}"]`);
-    if (cardBtn) {
-      cardBtn.className = 'mr-install-btn installed';
-      cardBtn.textContent = i18nT('btn_installed');
+    if (ok) {
+      const cardBtn = document.querySelector(`.mr-install-btn[data-pid="${p.id}"]`);
+      if (cardBtn) {
+        cardBtn.className = 'mr-install-btn installed';
+        cardBtn.textContent = i18nT('btn_installed');
+      }
     }
   };
 
@@ -2096,6 +2163,7 @@ async function openModDetailModal(hit) {
       const row = document.createElement('div');
       row.className = 'mod-dep-row';
       const isReq = dep.dependencyType === 'required';
+      const depSrc = dep.source || src;
       row.innerHTML = `
         <div class="mod-dep-left">
           <img class="mod-dep-icon" src="${dep.iconUrl || 'https://cdn.modrinth.com/placeholder.svg'}" alt="" />
@@ -2115,27 +2183,19 @@ async function openModDetailModal(hit) {
       row.querySelector('small').textContent = dep.description || dep.slug;
       const depBtn = row.querySelector('button');
       depBtn.onclick = async () => {
-        const targetInst = getActiveInstance();
-        if (!targetInst) return;
-        depBtn.disabled = true;
-        depBtn.textContent = i18nT('btn_installing');
-        const ir = await window.api.modrinthInstall({
-          instanceId: targetInst.id,
-          projectId: dep.projectId,
+        const depHit = {
+          source: depSrc,
+          project_id: dep.projectId,
+          cfId: dep.cfId,
+          slug: dep.slug,
           title: dep.title,
-          iconUrl: dep.iconUrl,
-          author: dep.slug,
-          projectType: dep.projectType || 'mod'
+          icon_url: dep.iconUrl,
+          author: dep.slug
+        };
+        await executeStoreInstall(depHit, dep.projectType || 'mod', (busy, label) => {
+          depBtn.disabled = busy || label === i18nT('btn_installed') || label === i18nT('btn_just_installed');
+          depBtn.textContent = label;
         });
-        if (!ir.ok) {
-          depBtn.disabled = false;
-          depBtn.textContent = i18nT('btn_install');
-          return toast(ir.error, true);
-        }
-        installedProjectIds.add(dep.projectId);
-        depBtn.textContent = i18nT('btn_installed');
-        toast(`${dep.title} ✓`);
-        await refreshInstances();
       };
       depsEl.appendChild(row);
     }
@@ -2175,17 +2235,21 @@ async function runModrinthSearch(append = false) {
   }
 
   try {
-    const data = await window.api.modrinthSearch({
+    const payload = {
       query: $('modrinthSearchInput').value.trim(),
       projectType: currentModrinthType,
       mcVersion: inst.mcVersion,
       loader: inst.loader,
       category: currentModrinthCategory,
       offset: currentModrinthOffset,
-      limit: 48,
+      limit: currentStoreSource === 'curseforge' ? 36 : 48,
       sort: $('modrinthSortSelect').value,
       strictOnly: modrinthStrictOnly
-    });
+    };
+    const data =
+      currentStoreSource === 'curseforge'
+        ? await window.api.curseforgeSearch(payload)
+        : await window.api.modrinthSearch(payload);
 
     if (!append) box.innerHTML = '';
     const hits = data.hits || [];
@@ -3552,6 +3616,9 @@ async function launchWithQuickPlay({ server = null, world = null, skipDoctor = f
 window.api.onProgress((p) => {
   const pct = p.total ? (p.task / p.total) * 100 : null;
   setProgress(`${TASK_NAMES[p.type] || 'İndiriliyor'} (${p.task}/${p.total})`, pct);
+  if (p.type === 'mrpack' || p.type === 'curseforge') {
+    showModpackProgressBanner(p.label || 'Modpack', p.task, p.total);
+  }
 });
 
 window.api.onLog(({ level, msg }) => {

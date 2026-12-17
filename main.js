@@ -809,13 +809,35 @@ async function fetchModrinthSearchRaw({ query, facets, offset, limit, sort }) {
   return res.json();
 }
 
+function normalizeSearchQuery(str) {
+  return String(str || '')
+    .replace(/İ/g, 'i')
+    .replace(/I/g, 'i')
+    .replace(/ı/g, 'i')
+    .replace(/Ş/g, 's')
+    .replace(/ş/g, 's')
+    .replace(/Ğ/g, 'g')
+    .replace(/ğ/g, 'g')
+    .replace(/Ü/g, 'u')
+    .replace(/ü/g, 'u')
+    .replace(/Ö/g, 'o')
+    .replace(/ö/g, 'o')
+    .replace(/Ç/g, 'c')
+    .replace(/ç/g, 'c')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function scoreModrinthHit(hit, queryRaw) {
-  const q = String(queryRaw || '').toLowerCase().trim();
+  const q = normalizeSearchQuery(queryRaw);
   if (!q) return hit.compat === 'exact' ? 100 : 0;
   const qSlug = q.replace(/\s+/g, '-');
   const qWords = q.split(/\s+/).filter((w) => w.length >= 2);
-  const title = String(hit.title || '').toLowerCase().trim();
-  const slug = String(hit.slug || '').toLowerCase().trim();
+  const title = normalizeSearchQuery(hit.title || '');
+  const slug = normalizeSearchQuery(hit.slug || '');
 
   let score = 0;
   if (title === q || slug === q || slug === qSlug) {
@@ -840,15 +862,16 @@ function scoreModrinthHit(hit, queryRaw) {
 
 ipcMain.handle('modrinth:search', async (_e, { query, projectType, mcVersion, loader, category = '', offset = 0, limit = 48, sort = 'downloads', strictOnly = false }) => {
   const pType = projectType || 'mod';
-  let cleanQuery = String(query || '').trim();
+  let rawQuery = String(query || '').trim();
   let directHit = null;
 
   // Modrinth URL veya doğrudan slug yapıştırıldıysa direkt projeyi getir
-  const urlMatch = cleanQuery.match(/modrinth\.com\/(?:mod|modpack|shader|resourcepack|plugin|datapack)\/([a-zA-Z0-9_-]+)/i);
+  const urlMatch = rawQuery.match(/modrinth\.com\/(?:mod|modpack|shader|resourcepack|plugin|datapack)\/([a-zA-Z0-9_-]+)/i);
   if (urlMatch) {
-    cleanQuery = urlMatch[1];
+    rawQuery = urlMatch[1];
   }
-  const slugCandidate = cleanQuery.replace(/\s+/g, '-').toLowerCase();
+  const cleanQuery = normalizeSearchQuery(rawQuery);
+  const slugCandidate = cleanQuery.replace(/\s+/g, '-');
   if (cleanQuery && !offset && /^[a-z0-9][a-z0-9_-]{1,64}$/.test(slugCandidate)) {
     try {
       const pRes = await fetch(`${MODRINTH_API}/project/${encodeURIComponent(slugCandidate)}`, {
@@ -865,6 +888,7 @@ ipcMain.handle('modrinth:search', async (_e, { query, projectType, mcVersion, lo
             loader === 'optifine' ||
             (Array.isArray(p.loaders) && (loader === 'quilt' ? p.loaders.includes('quilt') || p.loaders.includes('fabric') : p.loaders.includes(loader)));
           directHit = {
+            source: 'modrinth',
             project_id: p.id,
             slug: p.slug,
             title: p.title,
@@ -885,8 +909,10 @@ ipcMain.handle('modrinth:search', async (_e, { query, projectType, mcVersion, lo
   const loaderSlugs = loaderFacet ? loaderFacet.map((f) => f.replace('categories:', '')) : null;
   const shouldScoreRank = Boolean(cleanQuery) && sort !== 'newest' && sort !== 'updated';
 
+  // Modpack kendi izole sürümüyle yeni profil kurar; "Yalnızca Tam Uyumlular" açık değilse aktif profil sürümüyle kısıtlama
+  const applyStrictVerFilter = pType !== 'modpack' || strictOnly;
   const strictFacets = [[`project_type:${pType}`]];
-  if (mcVersion) strictFacets.push([`versions:${mcVersion}`]);
+  if (mcVersion && applyStrictVerFilter) strictFacets.push([`versions:${mcVersion}`]);
   if (loaderFacet) strictFacets.push(loaderFacet);
   if (category) strictFacets.push([`categories:${category}`]);
 
@@ -924,18 +950,18 @@ ipcMain.handle('modrinth:search', async (_e, { query, projectType, mcVersion, lo
     for (const h of strictHits) {
       if (seen.has(h.project_id)) continue;
       seen.add(h.project_id);
-      merged.push({ ...h, compat: 'exact' });
+      merged.push({ ...h, source: 'modrinth', compat: 'exact' });
     }
 
     let appendedOther = false;
     for (const h of broadHits) {
       if (seen.has(h.project_id)) continue;
       seen.add(h.project_id);
-      const hasVer = !mcVersion || (Array.isArray(h.versions) && h.versions.includes(mcVersion));
+      const hasVer = pType === 'modpack' || !mcVersion || (Array.isArray(h.versions) && h.versions.includes(mcVersion));
       const hasLoader = !loaderSlugs || (Array.isArray(h.categories) && loaderSlugs.some((ls) => h.categories.includes(ls)));
       const compat = exactIds.has(h.project_id) || (hasVer && hasLoader) ? 'exact' : 'other';
       if (compat === 'other') appendedOther = true;
-      merged.push({ ...h, compat });
+      merged.push({ ...h, source: 'modrinth', compat });
     }
 
     if (shouldScoreRank) {
@@ -957,7 +983,7 @@ ipcMain.handle('modrinth:search', async (_e, { query, projectType, mcVersion, lo
     sort: effectiveSort
   });
   if (Array.isArray(result.hits)) {
-    result = { ...result, hits: result.hits.map((h) => ({ ...h, compat: 'exact' })) };
+    result = { ...result, hits: result.hits.map((h) => ({ ...h, source: 'modrinth', compat: 'exact' })) };
   }
 
   // 0 sonuçsa: aynı ana sürüm ailesi (1.21.4 -> 1.21.x) ile esnet
@@ -975,7 +1001,7 @@ ipcMain.handle('modrinth:search', async (_e, { query, projectType, mcVersion, lo
     if (r2.hits && r2.hits.length > 0) {
       result = {
         ...r2,
-        hits: r2.hits.map((h) => ({ ...h, compat: 'other' })),
+        hits: r2.hits.map((h) => ({ ...h, source: 'modrinth', compat: 'other' })),
         relaxed: true
       };
     }
@@ -1248,10 +1274,61 @@ function extractRequiredApiSlugsFromJar(jarPath) {
 
 async function downloadFileTo(url, destPath) {
   fs.mkdirSync(path.dirname(destPath), { recursive: true });
-  const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT } });
+  const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(30000) });
   if (!res.ok) throw new Error(`İndirme hatası (HTTP ${res.status})`);
   const buf = Buffer.from(await res.arrayBuffer());
   fs.writeFileSync(destPath, buf);
+}
+
+async function downloadFileResilient(urls, destPath, { expectedSha1 = '', timeoutMs = 25000, retries = 3 } = {}) {
+  fs.mkdirSync(path.dirname(destPath), { recursive: true });
+  const cacheDir = path.join(loadSettings().gameDir, 'mod-cache');
+  const cleanSha1 = String(expectedSha1 || '').toLowerCase().trim();
+  const cacheFile = cleanSha1 ? path.join(cacheDir, cleanSha1) : '';
+
+  if (cacheFile && fs.existsSync(cacheFile)) {
+    try {
+      const st = fs.statSync(cacheFile);
+      if (st.size > 0) {
+        fs.copyFileSync(cacheFile, destPath);
+        return { fromCache: true };
+      }
+    } catch {}
+  }
+
+  const urlList = Array.isArray(urls) ? urls.filter(Boolean) : [urls].filter(Boolean);
+  let lastErr = new Error('İndirme URL listesi boş');
+
+  for (const url of urlList) {
+    for (let attempt = 1; attempt <= retries; attempt++) {
+      try {
+        const res = await fetch(url, {
+          headers: { 'User-Agent': USER_AGENT },
+          signal: AbortSignal.timeout(timeoutMs)
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (!buf.length) throw new Error('Boş dosya');
+        const tmp = `${destPath}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 6)}`;
+        fs.writeFileSync(tmp, buf);
+        fs.renameSync(tmp, destPath);
+
+        if (cacheFile) {
+          try {
+            fs.mkdirSync(cacheDir, { recursive: true });
+            fs.copyFileSync(destPath, cacheFile);
+          } catch {}
+        }
+        return { fromCache: false };
+      } catch (err) {
+        lastErr = err;
+        if (attempt < retries) {
+          await new Promise((r) => setTimeout(r, 350 * attempt));
+        }
+      }
+    }
+  }
+  throw lastErr;
 }
 
 async function installModrinthProject({
@@ -1582,10 +1659,6 @@ async function installMrpackArchive(zipPathOrBuffer, customName) {
     playTimeMs: 0
   };
 
-  const list = loadInstances();
-  list.unshift(inst);
-  saveInstances(list);
-
   const instDir = getInstanceDir(id);
   for (const sub of ['mods', 'resourcepacks', 'shaderpacks', 'config', 'saves', 'screenshots', 'backups']) {
     fs.mkdirSync(path.join(instDir, sub), { recursive: true });
@@ -1603,11 +1676,12 @@ async function installMrpackArchive(zipPathOrBuffer, customName) {
     }
   }
 
-  // 2) files dizisindeki mod / shader / kaynak paketlerini paralel indir
+  // 2) files dizisindeki mod / shader / kaynak paketlerini önbellek + mirror destekli 12 paralel işçiyle indir
   const files = (index.files || []).filter((f) => !f.env || f.env.client !== 'unsupported');
   let done = 0;
   const queue = [...files];
   const meta = loadModMetaFile(instDir);
+  const failedFiles = [];
 
   const worker = async () => {
     while (queue.length) {
@@ -1616,24 +1690,41 @@ async function installMrpackArchive(zipPathOrBuffer, customName) {
       const dest = path.join(instDir, safeRel);
       const urls = Array.isArray(f.downloads) ? f.downloads : [];
       if (urls.length > 0) {
-        await downloadFileTo(urls[0], dest);
-        const baseName = path.basename(dest);
-        meta[baseName] = {
-          title: baseName.replace(/\.(jar|zip)$/i, ''),
-          versionNumber: '',
-          installedAt: Date.now()
-        };
+        try {
+          await downloadFileResilient(urls, dest, {
+            expectedSha1: f.hashes && f.hashes.sha1 ? f.hashes.sha1 : '',
+            timeoutMs: 25000,
+            retries: 3
+          });
+          const baseName = path.basename(dest);
+          meta[baseName] = {
+            title: baseName.replace(/\.(jar|zip)$/i, ''),
+            versionNumber: '',
+            installedAt: Date.now()
+          };
+        } catch (dlErr) {
+          failedFiles.push(path.basename(dest));
+          send('game:log', { level: 'debug', msg: `[Modpack]: ${path.basename(dest)} indirilemedi (${dlErr.message})` });
+        }
       }
       done++;
-      send('game:progress', { type: 'mrpack', task: done, total: files.length });
+      send('game:progress', { type: 'mrpack', task: done, total: files.length, label: packName });
     }
   };
-  await Promise.all(Array.from({ length: 8 }, worker));
+  await Promise.all(Array.from({ length: 12 }, worker));
   saveModMetaFile(instDir, meta);
+
+  const list = loadInstances();
+  list.unshift(inst);
+  saveInstances(list);
 
   const s = loadSettings();
   saveSettings({ ...s, activeInstanceId: id, version: mcVersion });
-  return enrichInstance(inst);
+  return {
+    ...enrichInstance(inst),
+    failedCount: failedFiles.length,
+    failedFiles
+  };
 }
 
 ipcMain.handle('mrpack:importFile', async () => {
@@ -1666,7 +1757,8 @@ ipcMain.handle('modrinth:installModpack', async (_e, { projectId, title }) => {
     if (!file || !file.url) throw new Error('Modpack dosyası bulunamadı.');
 
     send('game:log', { level: 'debug', msg: `[Modrinth]: ${title} (.mrpack) indiriliyor...` });
-    const dlRes = await fetch(file.url, { headers: { 'User-Agent': USER_AGENT } });
+    send('game:progress', { type: 'mrpack', task: 0, total: 1, label: title });
+    const dlRes = await fetch(file.url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(60000) });
     if (!dlRes.ok) throw new Error(`Modpack indirilemedi (HTTP ${dlRes.status})`);
     const buf = Buffer.from(await dlRes.arrayBuffer());
 
@@ -3365,9 +3457,10 @@ ipcMain.handle('import:pickCustomFolder', async () => {
 });
 
 // ---------------- Gelişmiş Akıllı Çökme Analizcisi (Smart Crash Analyzer) ----------------
-function readLatestCrashOrLogFile(instanceDir) {
-  if (!instanceDir || !fs.existsSync(instanceDir)) return '';
+function readLatestCrashOrLogFile(instanceDir, sinceMs = 0) {
+  if (!instanceDir || !fs.existsSync(instanceDir)) return { text: '', hasFreshCrashReport: false };
   let extra = '';
+  let hasFreshCrashReport = false;
   try {
     const crashDir = path.join(instanceDir, 'crash-reports');
     if (fs.existsSync(crashDir)) {
@@ -3375,22 +3468,35 @@ function readLatestCrashOrLogFile(instanceDir) {
         .readdirSync(crashDir)
         .filter((f) => f.endsWith('.txt'))
         .map((f) => ({ name: f, mtime: fs.statSync(path.join(crashDir, f)).mtimeMs }))
+        .filter((f) => !sinceMs || f.mtime >= sinceMs - 2000)
         .sort((a, b) => b.mtime - a.mtime);
       if (files[0]) {
+        hasFreshCrashReport = true;
         extra += '\n' + fs.readFileSync(path.join(crashDir, files[0].name), 'utf8').slice(0, 20000);
       }
     }
     const latestLog = path.join(instanceDir, 'logs', 'latest.log');
     if (fs.existsSync(latestLog)) {
-      extra += '\n' + fs.readFileSync(latestLog, 'utf8').slice(-20000);
+      const st = fs.statSync(latestLog);
+      if (!sinceMs || st.mtimeMs >= sinceMs - 2000) {
+        extra += '\n' + fs.readFileSync(latestLog, 'utf8').slice(-20000);
+      }
     }
   } catch {}
-  return extra;
+  return { text: extra, hasFreshCrashReport };
 }
 
-function analyzeCrashLog(logsText, code, instanceDir) {
-  const combined = `${logsText || ''}\n${readLatestCrashOrLogFile(instanceDir)}`;
-  if (code === 0 && !/Exception|Error|CrashReport/i.test(combined)) return null;
+function analyzeCrashLog(logsText, code, instanceDir, sinceMs = 0) {
+  // Normal çıkışta (code === 0) kesinlikle çökme analizcisi açma!
+  if (code === 0) return null;
+
+  const { text: fileExtra, hasFreshCrashReport } = readLatestCrashOrLogFile(instanceDir, sinceMs);
+  const combined = `${logsText || ''}\n${fileExtra}`;
+
+  // Oyun kullanıcı tarafından normal kapatıldıysa ("Stopping!") ve taze crash-report yoksa açma
+  if (sinceMs > 0 && !hasFreshCrashReport && /\[[^\]]*(?:Render|Server) thread\/INFO\][^\n]*Stopping!|Stopping server|Sound engine shut down/i.test(combined)) {
+    return null;
+  }
 
   if (/UnsupportedClassVersionError/i.test(combined)) {
     const classVer = combined.match(/class file version (\d+)\.0/i);
@@ -3428,7 +3534,7 @@ function analyzeCrashLog(logsText, code, instanceDir) {
     return {
       title: missingMod ? `Eksik Kütüphane Modu: "${missingMod}"` : 'Eksik veya Uyumsuz Mod Tespit Edildi',
       detail: missingMod
-        ? `Yüklü modlardan biri çalışmak için "${missingMod}" (örn. Fabric API, Cloth Config, Architectury) kütüphanesine ihtiyaç duyuyor. Modrinth mağazasından bu modu tek tıkla kurabilirsiniz.`
+        ? `Yüklü modlardan biri çalışmak için "${missingMod}" (örn. Fabric API, Cloth Config, Architectury) kütüphanesine ihtiyaç duyuyor. Mağazadan bu modu tek tıkla kurabilirsiniz.`
         : 'Profildeki bazı modlar birbiriyle veya seçili Minecraft sürümüyle uyumsuz. Profiller sekmesinden son eklediğiniz modu kapatıp tekrar deneyin.',
       missingMod
     };
@@ -3448,9 +3554,17 @@ function analyzeCrashLog(logsText, code, instanceDir) {
       detail: 'Ekran kartı sürücünüz güncel OpenGL sürümünü başlatamadı. Ekran kartı (NVIDIA / AMD / Intel) sürücünüzü güncelleyin.'
     };
   }
+
+  // Otomatik çıkış sonrası taramada: yalnızca gerçekten ölümcül hata veya taze crash-report varsa uyarı göster
+  const hasFatal =
+    hasFreshCrashReport ||
+    /Exception in thread|A fatal error has been detected|Minecraft has crashed|FATAL/i.test(combined) ||
+    (sinceMs > 0 && Date.now() - sinceMs < 20000);
+  if (sinceMs > 0 && !hasFatal) return null;
+
   return {
     title: code !== undefined && code !== 0 ? `Oyun Beklenmedik Şekilde Kapandı (Kod: ${code})` : 'Log Tarama Sonucu',
-    detail: 'Kritik bir bilinen mod/Java çakışması imzası bulunamadı veya oyun normal kapandı. Detaylı satırlar için Konsol çıktısını inceleyebilirsiniz.'
+    detail: 'Kritik bir bilinen mod/Java çakışması imzası bulunamadı. Detaylı satırlar için Konsol çıktısını inceleyebilirsiniz.'
   };
 }
 
@@ -3591,7 +3705,10 @@ ipcMain.handle('game:launch', async (_e, s) => {
     const modsCount = countDirFiles(path.join(instanceDir, 'mods'), /\.jar$/i);
     if (mergedSettings.autoLumoraClientUi !== false && activeInst) {
       try {
-        await ensureLumoraClientUiForLaunch(activeInst, instanceDir);
+        await ensureLumoraClientUiForLaunch(activeInst, instanceDir, {
+          theme: mergedSettings.theme || 'aurora',
+          neon: !!mergedSettings.neonEffectsEnabled
+        });
       } catch (uiErr) {
         send('game:log', {
           level: 'debug',
@@ -3656,7 +3773,7 @@ ipcMain.handle('game:launch', async (_e, s) => {
           saveInstances(list);
         }
       }
-      const crashInfo = analyzeCrashLog(recentLogs, code, instanceDir);
+      const crashInfo = analyzeCrashLog(recentLogs, code, instanceDir, launchStart);
       if (wasRamSaved) {
         const restoredWin = ensureMainWindow();
         if (restoredWin) {
@@ -4807,7 +4924,7 @@ async function installCurseForgeArchive(zipPath, customName = '') {
       let ok = false;
       if (dlUrl) {
         try {
-          await downloadFileTo(dlUrl, dest);
+          await downloadFileResilient([dlUrl], dest, { timeoutMs: 25000, retries: 3 });
           ok = true;
           downloadedCount++;
           meta[fileName] = {
@@ -4831,11 +4948,11 @@ async function installCurseForgeArchive(zipPath, customName = '') {
       }
 
       done++;
-      send('game:progress', { type: 'curseforge', task: done, total: files.length });
+      send('game:progress', { type: 'curseforge', task: done, total: files.length, label: packName });
     }
   };
 
-  await Promise.all(Array.from({ length: 6 }, worker));
+  await Promise.all(Array.from({ length: 12 }, worker));
   saveModMetaFile(instDir, meta);
 
   const s = loadSettings();
@@ -4860,6 +4977,381 @@ ipcMain.handle('curseforge:importFile', async () => {
     return { ok: true, ...res };
   } catch (err) {
     return { ok: false, error: err.message || String(err) };
+  }
+});
+
+// ---------------- CurseForge Mağaza Arama & Tek Tıkla Kurulum ----------------
+const CURSEFORGE_API = 'https://api.curse.tools/v1/cf';
+
+function cfClassForType(projectType) {
+  if (projectType === 'modpack') return 4471;
+  if (projectType === 'shader') return 6552;
+  if (projectType === 'resourcepack') return 12;
+  return 6; // mod
+}
+
+function cfLoaderNum(loader) {
+  if (loader === 'forge') return 1;
+  if (loader === 'fabric') return 4;
+  if (loader === 'quilt') return 5;
+  if (loader === 'neoforge') return 6;
+  return null;
+}
+
+function mapCfModToHit(m, compat = 'exact') {
+  return {
+    source: 'curseforge',
+    project_id: `cf:${m.id}`,
+    cfId: m.id,
+    slug: m.slug || String(m.id),
+    title: m.name || `Mod #${m.id}`,
+    description: m.summary || '',
+    categories: Array.isArray(m.categories) ? m.categories.map((c) => c && c.name).filter(Boolean).slice(0, 3) : [],
+    downloads: m.downloadCount || 0,
+    icon_url: (m.logo && (m.logo.thumbnailUrl || m.logo.url)) || '',
+    author: (Array.isArray(m.authors) && m.authors[0] && m.authors[0].name) || 'CurseForge',
+    websiteUrl: (m.links && m.links.websiteUrl) || `https://www.curseforge.com/projects/${m.id}`,
+    compat
+  };
+}
+
+async function fetchCfSearchRaw({ classId, searchFilter = '', gameVersion = '', modLoaderType = null, sortField = 2, index = 0, pageSize = 36 }) {
+  const params = new URLSearchParams({
+    gameId: '432',
+    classId: String(classId),
+    sortField: String(sortField),
+    sortOrder: 'desc',
+    index: String(index),
+    pageSize: String(Math.min(50, pageSize || 36))
+  });
+  if (searchFilter) params.set('searchFilter', searchFilter);
+  if (gameVersion) params.set('gameVersion', gameVersion);
+  if (modLoaderType) params.set('modLoaderType', String(modLoaderType));
+  const res = await fetch(`${CURSEFORGE_API}/mods/search?${params.toString()}`, {
+    headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
+    signal: AbortSignal.timeout(15000)
+  });
+  if (!res.ok) throw new Error(`CurseForge arama hatası (HTTP ${res.status})`);
+  return res.json();
+}
+
+ipcMain.handle('curseforge:search', async (_e, { query, projectType, mcVersion, loader, offset = 0, limit = 36, sort = 'downloads', strictOnly = false }) => {
+  const pType = projectType || 'mod';
+  const classId = cfClassForType(pType);
+  const cleanQuery = normalizeSearchQuery(query || '');
+  const cfLoader = pType === 'mod' ? cfLoaderNum(loader) : null;
+  const sortField = sort === 'downloads' ? 6 : sort === 'updated' ? 3 : sort === 'newest' ? 11 : 2;
+  const applyStrictVer = (pType !== 'modpack' && Boolean(mcVersion)) || (pType === 'modpack' && strictOnly && Boolean(mcVersion));
+
+  if (cleanQuery && !strictOnly && offset === 0) {
+    const [strictRes, broadRes] = await Promise.all([
+      fetchCfSearchRaw({
+        classId,
+        searchFilter: cleanQuery,
+        gameVersion: applyStrictVer ? mcVersion : '',
+        modLoaderType: cfLoader,
+        sortField,
+        index: 0,
+        pageSize: limit
+      }).catch(() => ({ data: [] })),
+      fetchCfSearchRaw({
+        classId,
+        searchFilter: cleanQuery,
+        gameVersion: '',
+        modLoaderType: null,
+        sortField: 2,
+        index: 0,
+        pageSize: limit
+      }).catch(() => ({ data: [] }))
+    ]);
+
+    const sData = Array.isArray(strictRes.data) ? strictRes.data : [];
+    const bData = Array.isArray(broadRes.data) ? broadRes.data : [];
+    const seen = new Set();
+    const merged = [];
+
+    for (const m of sData) {
+      if (!m || seen.has(m.id)) continue;
+      seen.add(m.id);
+      merged.push(mapCfModToHit(m, 'exact'));
+    }
+    let appendedOther = false;
+    for (const m of bData) {
+      if (!m || seen.has(m.id)) continue;
+      seen.add(m.id);
+      const isExact = pType === 'modpack';
+      if (!isExact) appendedOther = true;
+      merged.push(mapCfModToHit(m, isExact ? 'exact' : 'other'));
+    }
+
+    if (sort !== 'newest' && sort !== 'updated') {
+      merged.sort((a, b) => scoreModrinthHit(b, cleanQuery) - scoreModrinthHit(a, cleanQuery));
+    }
+    return {
+      hits: merged.slice(0, limit),
+      total_hits: Math.max((strictRes.pagination && strictRes.pagination.totalCount) || 0, (broadRes.pagination && broadRes.pagination.totalCount) || 0, merged.length),
+      relaxed: appendedOther
+    };
+  }
+
+  const raw = await fetchCfSearchRaw({
+    classId,
+    searchFilter: cleanQuery,
+    gameVersion: applyStrictVer ? mcVersion : '',
+    modLoaderType: cfLoader,
+    sortField,
+    index: offset,
+    pageSize: limit
+  });
+  const list = Array.isArray(raw.data) ? raw.data : [];
+  const hits = list.map((m) => mapCfModToHit(m, 'exact'));
+  if (cleanQuery && !offset && sort !== 'newest' && sort !== 'updated') {
+    hits.sort((a, b) => scoreModrinthHit(b, cleanQuery) - scoreModrinthHit(a, cleanQuery));
+  }
+  return {
+    hits,
+    total_hits: (raw.pagination && raw.pagination.totalCount) || hits.length,
+    relaxed: false
+  };
+});
+
+async function pickCurseForgeFile(cfId, mcVersion, loader, projectType) {
+  const cfLoader = projectType === 'mod' ? cfLoaderNum(loader) : null;
+  const family = mcVersion ? getMinorVersionFamily(mcVersion) : [];
+  const endpoints = [];
+  if (mcVersion && cfLoader) {
+    endpoints.push(`${CURSEFORGE_API}/mods/${cfId}/files?gameVersion=${encodeURIComponent(mcVersion)}&modLoaderType=${cfLoader}&pageSize=30`);
+  }
+  if (mcVersion) {
+    endpoints.push(`${CURSEFORGE_API}/mods/${cfId}/files?gameVersion=${encodeURIComponent(mcVersion)}&pageSize=30`);
+  }
+  endpoints.push(`${CURSEFORGE_API}/mods/${cfId}/files?pageSize=40`);
+
+  let allFiles = [];
+  for (const url of endpoints) {
+    try {
+      const r = await fetch(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
+      if (!r.ok) continue;
+      const json = await r.json();
+      const arr = Array.isArray(json.data) ? json.data : [];
+      if (arr.length > 0) {
+        allFiles = arr;
+        break;
+      }
+    } catch {}
+  }
+  if (!allFiles.length) return { matchedFile: null, compatType: 'other' };
+
+  const matchVer = (f, ver) => Array.isArray(f.gameVersions) && f.gameVersions.includes(ver);
+  const matchLoader = (f) => {
+    if (projectType !== 'mod' || !loader || loader === 'vanilla' || loader === 'optifine') return true;
+    const gvs = Array.isArray(f.gameVersions) ? f.gameVersions.map((x) => String(x).toLowerCase()) : [];
+    const target = loader.toLowerCase();
+    return gvs.includes(target) || (target === 'quilt' && gvs.includes('fabric'));
+  };
+
+  let matched = mcVersion ? allFiles.find((f) => matchVer(f, mcVersion) && matchLoader(f)) : null;
+  let compatType = matched ? 'exact' : 'other';
+  if (!matched && family.length) {
+    for (const fv of family) {
+      matched = allFiles.find((f) => matchVer(f, fv) && matchLoader(f));
+      if (matched) {
+        compatType = 'family';
+        break;
+      }
+    }
+  }
+  if (!matched) matched = allFiles.find((f) => matchLoader(f)) || allFiles[0];
+  return { matchedFile: matched, compatType };
+}
+
+ipcMain.handle('curseforge:projectDetails', async (_e, { modId, instanceId }) => {
+  try {
+    const cfId = String(modId || '').replace(/^cf:/, '').trim();
+    if (!cfId) return { ok: false, error: 'Geçersiz CurseForge proje kimliği.' };
+
+    const inst = loadInstances().find((x) => x.id === instanceId) || null;
+    const mcVersion = inst ? inst.mcVersion : '';
+    const loader = inst ? inst.loader : '';
+    const instDir = inst ? getInstanceDir(inst.id) : null;
+
+    const pRes = await fetch(`${CURSEFORGE_API}/mods/${cfId}`, {
+      headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!pRes.ok) throw new Error(`CurseForge proje bilgisi alınamadı (HTTP ${pRes.status})`);
+    const pJson = await pRes.json();
+    const m = pJson && pJson.data;
+    if (!m) throw new Error('Proje bulunamadı.');
+
+    const projectType =
+      m.classId === 4471 ? 'modpack' : m.classId === 6552 ? 'shader' : m.classId === 12 ? 'resourcepack' : 'mod';
+
+    const { matchedFile, compatType } = await pickCurseForgeFile(cfId, mcVersion, loader, projectType);
+
+    const installedIds = new Set();
+    const installedNames = new Set();
+    if (instDir) {
+      const meta = loadModMetaFile(instDir);
+      for (const [fn, info] of Object.entries(meta)) {
+        if (info && info.projectId) installedIds.add(String(info.projectId));
+        installedNames.add(fn.toLowerCase());
+      }
+      const subDir = path.join(instDir, folderForType(projectType));
+      if (fs.existsSync(subDir)) {
+        for (const fn of fs.readdirSync(subDir)) installedNames.add(fn.toLowerCase());
+      }
+    }
+
+    let dependencies = [];
+    if (matchedFile && Array.isArray(matchedFile.dependencies)) {
+      const relDeps = matchedFile.dependencies
+        .filter((d) => d && (d.relationType === 3 || d.relationType === 2) && d.modId)
+        .slice(0, 8);
+      const depResults = await Promise.all(
+        relDeps.map(async (d) => {
+          try {
+            const dr = await fetch(`${CURSEFORGE_API}/mods/${d.modId}`, {
+              headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
+              signal: AbortSignal.timeout(10000)
+            });
+            if (!dr.ok) return null;
+            const dj = await dr.json();
+            const dm = dj && dj.data;
+            if (!dm) return null;
+            const pid = `cf:${dm.id}`;
+            const slugL = String(dm.slug || '').toLowerCase();
+            return {
+              source: 'curseforge',
+              projectId: pid,
+              cfId: dm.id,
+              slug: dm.slug || String(dm.id),
+              title: dm.name,
+              iconUrl: (dm.logo && (dm.logo.thumbnailUrl || dm.logo.url)) || '',
+              description: dm.summary || '',
+              projectType: 'mod',
+              dependencyType: d.relationType === 3 ? 'required' : 'optional',
+              installed: installedIds.has(pid) || Array.from(installedNames).some((fn) => slugL && fn.includes(slugL))
+            };
+          } catch {
+            return null;
+          }
+        })
+      );
+      dependencies = depResults.filter(Boolean);
+    }
+
+    return {
+      ok: true,
+      source: 'curseforge',
+      project: {
+        id: `cf:${m.id}`,
+        cfId: m.id,
+        slug: m.slug || String(m.id),
+        title: m.name,
+        description: m.summary || '',
+        body: m.summary || '',
+        iconUrl: (m.logo && (m.logo.thumbnailUrl || m.logo.url)) || '',
+        downloads: m.downloadCount || 0,
+        followers: m.thumbsUpCount || 0,
+        categories: Array.isArray(m.categories) ? m.categories.map((c) => c && c.name).filter(Boolean) : [],
+        loaders: loader ? [loader] : [],
+        gameVersions: Array.isArray(matchedFile && matchedFile.gameVersions) ? matchedFile.gameVersions : [],
+        projectType,
+        license: 'CurseForge',
+        url: (m.links && m.links.websiteUrl) || `https://www.curseforge.com/projects/${m.id}`
+      },
+      matchedVersion: matchedFile
+        ? {
+            id: String(matchedFile.id),
+            name: matchedFile.displayName || matchedFile.fileName,
+            versionNumber: matchedFile.fileName
+          }
+        : null,
+      compatType: projectType === 'modpack' ? 'exact' : compatType,
+      isExactCompat: compatType === 'exact',
+      installed: installedIds.has(`cf:${m.id}`),
+      dependencies
+    };
+  } catch (err) {
+    return { ok: false, error: err.message || String(err) };
+  }
+});
+
+ipcMain.handle('curseforge:installMod', async (_e, { instanceId, modId, title, iconUrl, projectType, websiteUrl }) => {
+  try {
+    const cfId = String(modId || '').replace(/^cf:/, '').trim();
+    const inst = loadInstances().find((x) => x.id === instanceId);
+    if (!inst) return { ok: false, error: 'Profil bulunamadı.' };
+
+    const { matchedFile } = await pickCurseForgeFile(cfId, inst.mcVersion, inst.loader, projectType || 'mod');
+    if (!matchedFile) return { ok: false, error: 'Bu mod için uygun CurseForge dosyası bulunamadı.' };
+
+    const dlUrl = matchedFile.downloadUrl;
+    if (!dlUrl) {
+      return {
+        ok: false,
+        manualUrl: websiteUrl || `https://www.curseforge.com/projects/${cfId}/files/${matchedFile.id}`,
+        error: 'Geliştirici 3. parti indirmeyi kapattığı için tarayıcıdan indirip sürükle-bırak ile kurabilirsiniz.'
+      };
+    }
+
+    const instDir = getInstanceDir(inst.id);
+    const dest = path.join(instDir, folderForType(projectType), path.basename(matchedFile.fileName));
+    await downloadFileResilient([dlUrl], dest, { timeoutMs: 30000, retries: 3 });
+
+    const meta = loadModMetaFile(instDir);
+    meta[path.basename(dest)] = {
+      projectId: `cf:${cfId}`,
+      source: 'curseforge',
+      versionId: String(matchedFile.id),
+      versionNumber: matchedFile.displayName || matchedFile.fileName,
+      title: title || matchedFile.displayName,
+      iconUrl: iconUrl || null,
+      author: 'CurseForge',
+      installedAt: Date.now()
+    };
+    saveModMetaFile(instDir, meta);
+
+    return { ok: true, files: [path.basename(dest)] };
+  } catch (err) {
+    return { ok: false, error: err.message || String(err) };
+  }
+});
+
+ipcMain.handle('curseforge:installModpack', async (_e, { modId, title, websiteUrl }) => {
+  const cfId = String(modId || '').replace(/^cf:/, '').trim();
+  const tmpZip = path.join(os.tmpdir(), `lumora-cf-${cfId}-${Date.now()}.zip`);
+  try {
+    const r = await fetch(`${CURSEFORGE_API}/mods/${cfId}/files?pageSize=20`, {
+      headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!r.ok) throw new Error(`CurseForge paket dosyaları alınamadı (HTTP ${r.status})`);
+    const json = await r.json();
+    const files = Array.isArray(json.data) ? json.data : [];
+    const file = files.find((f) => f && f.downloadUrl) || files[0];
+    if (!file) throw new Error('Modpack dosyası bulunamadı.');
+    if (!file.downloadUrl) {
+      return {
+        ok: false,
+        manualUrl: websiteUrl || `https://www.curseforge.com/projects/${cfId}/files/${file.id}`,
+        error: 'Geliştirici 3. parti modpack indirmesini kapattığı için tarayıcıdan .zip indirip "CurseForge .zip" ile içe aktarabilirsiniz.'
+      };
+    }
+
+    send('game:log', { level: 'debug', msg: `[CurseForge]: ${title} (.zip) indiriliyor...` });
+    send('game:progress', { type: 'curseforge', task: 0, total: 1, label: title });
+    await downloadFileResilient([file.downloadUrl], tmpZip, { timeoutMs: 60000, retries: 3 });
+
+    const res = await installCurseForgeArchive(tmpZip, title);
+    return { ok: true, ...res };
+  } catch (err) {
+    return { ok: false, error: err.message || String(err) };
+  } finally {
+    try {
+      if (fs.existsSync(tmpZip)) fs.unlinkSync(tmpZip);
+    } catch {}
   }
 });
 
@@ -4919,8 +5411,82 @@ function cubemapDir(faceIdx, u, v) {
   }
 }
 
-function generatePanoramaFacePng(faceIdx, size = 384) {
+function getInGameThemePalette(themeName = 'aurora', neonEnabled = false) {
+  const t = String(themeName || 'aurora').toLowerCase();
+  const neon = !!neonEnabled;
+  const presets = {
+    aurora: {
+      skyBase: [8, 11, 22],
+      horizonGlow: neon ? [24, 34, 72] : [18, 24, 46],
+      aurora1: neon ? [116, 68, 220] : [58, 72, 138],
+      aurora2: neon ? [26, 178, 168] : [72, 92, 152],
+      mountainRim: [30, 38, 68],
+      accentRgb: neon ? [124, 92, 255] : [95, 117, 238],
+      accent2Rgb: neon ? [32, 214, 168] : [143, 162, 255],
+      accentHex: neon ? '#7C5CFF' : '#5F75EE',
+      bgHex: '#0A0D18',
+      borderHex: neon ? '#32406A' : '#262F48',
+      auroraStrength: neon ? 0.92 : 0.38
+    },
+    emerald: {
+      skyBase: [7, 15, 12],
+      horizonGlow: neon ? [16, 56, 38] : [14, 34, 26],
+      aurora1: neon ? [16, 185, 129] : [36, 108, 82],
+      aurora2: neon ? [132, 204, 22] : [54, 128, 96],
+      mountainRim: [22, 54, 40],
+      accentRgb: neon ? [16, 185, 129] : [54, 157, 120],
+      accent2Rgb: neon ? [163, 230, 53] : [110, 194, 162],
+      accentHex: neon ? '#10B981' : '#369D78',
+      bgHex: '#08120E',
+      borderHex: '#1F3A2F',
+      auroraStrength: neon ? 0.88 : 0.36
+    },
+    nether: {
+      skyBase: [16, 7, 9],
+      horizonGlow: neon ? [74, 22, 24] : [42, 16, 19],
+      aurora1: neon ? [230, 62, 62] : [132, 48, 52],
+      aurora2: neon ? [249, 138, 28] : [156, 74, 62],
+      mountainRim: [64, 24, 28],
+      accentRgb: neon ? [255, 77, 77] : [201, 88, 88],
+      accent2Rgb: neon ? [255, 159, 28] : [223, 137, 118],
+      accentHex: neon ? '#FF4D4D' : '#C95858',
+      bgHex: '#13080A',
+      borderHex: '#3D1E22',
+      auroraStrength: neon ? 0.88 : 0.36
+    },
+    cyber: {
+      skyBase: [10, 7, 20],
+      horizonGlow: neon ? [54, 20, 68] : [28, 20, 48],
+      aurora1: neon ? [235, 42, 133] : [112, 72, 168],
+      aurora2: neon ? [0, 225, 245] : [136, 102, 192],
+      mountainRim: [42, 26, 72],
+      accentRgb: neon ? [255, 42, 133] : [149, 103, 216],
+      accent2Rgb: neon ? [0, 240, 255] : [185, 151, 235],
+      accentHex: neon ? '#FF2A85' : '#9567D8',
+      bgHex: '#0A0714',
+      borderHex: '#32244D',
+      auroraStrength: neon ? 0.92 : 0.36
+    },
+    frost: {
+      skyBase: [7, 13, 22],
+      horizonGlow: neon ? [20, 52, 84] : [16, 34, 54],
+      aurora1: neon ? [56, 189, 248] : [58, 116, 166],
+      aurora2: neon ? [129, 140, 248] : [86, 136, 188],
+      mountainRim: [28, 56, 86],
+      accentRgb: neon ? [56, 189, 248] : [76, 158, 217],
+      accent2Rgb: neon ? [129, 140, 248] : [125, 189, 232],
+      accentHex: neon ? '#38BDF8' : '#4C9ED9',
+      bgHex: '#071019',
+      borderHex: '#1E344D',
+      auroraStrength: neon ? 0.88 : 0.36
+    }
+  };
+  return { ...(presets[t] || presets.aurora), name: t, neon };
+}
+
+function generatePanoramaFacePng(faceIdx, size = 384, palette = getInGameThemePalette()) {
   const rgba = Buffer.alloc(size * size * 4);
+  const st = palette.auroraStrength;
   for (let y = 0; y < size; y++) {
     const v = 1 - (2 * (y + 0.5)) / size;
     for (let x = 0; x < size; x++) {
@@ -4931,31 +5497,28 @@ function generatePanoramaFacePng(faceIdx, size = 384) {
       const ny = dy / len;
       const nz = dz / len;
 
-      const az = Math.atan2(nx, nz); // -PI..PI (tam 360° sürekli!)
-      const el = Math.asin(Math.max(-1, Math.min(1, ny))); // -PI/2..PI/2
+      const az = Math.atan2(nx, nz);
+      const el = Math.asin(Math.max(-1, Math.min(1, ny)));
 
-      // Derin uzay / gece gökyüzü temel gradyanı
       const skyUp = Math.max(0, el / (Math.PI * 0.5));
       const horizonGlow = Math.exp(-Math.pow((el - 0.02) * 5.2, 2));
 
-      let r = 7 + horizonGlow * 18 + (1 - skyUp) * 6;
-      let g = 10 + horizonGlow * 28 + (1 - skyUp) * 8;
-      let b = 22 + horizonGlow * 54 + (1 - skyUp) * 16;
+      let r = palette.skyBase[0] + horizonGlow * palette.horizonGlow[0] + (1 - skyUp) * 4;
+      let g = palette.skyBase[1] + horizonGlow * palette.horizonGlow[1] + (1 - skyUp) * 6;
+      let b = palette.skyBase[2] + horizonGlow * palette.horizonGlow[2] + (1 - skyUp) * 10;
 
-      // 360° periyodik çift katmanlı Aurora Borealis ışıkları (dikişsiz!)
       if (el > -0.18) {
         const w1 = 0.24 + Math.sin(az * 2.0 + 0.6) * 0.13 + Math.cos(az * 3.0 - 0.4) * 0.06;
         const w2 = 0.14 + Math.cos(az * 2.0 - 1.1) * 0.11 + Math.sin(az * 4.0) * 0.05;
         const curtain1 = Math.exp(-Math.pow((el - w1) * 6.5, 2)) * (0.55 + 0.45 * Math.sin(az * 5.0 + el * 6.0));
         const curtain2 = Math.exp(-Math.pow((el - w2) * 7.5, 2)) * (0.55 + 0.45 * Math.cos(az * 4.0 - el * 5.0));
-        const shimmer = 0.72 + 0.28 * Math.sin(az * 14.0 + el * 8.0);
+        const shimmer = (0.72 + 0.28 * Math.sin(az * 14.0 + el * 8.0)) * st;
 
-        r += (curtain1 * 112 + curtain2 * 24) * shimmer;
-        g += (curtain1 * 56 + curtain2 * 172) * shimmer;
-        b += (curtain1 * 218 + curtain2 * 168) * shimmer;
+        r += (curtain1 * palette.aurora1[0] + curtain2 * palette.aurora2[0]) * shimmer;
+        g += (curtain1 * palette.aurora1[1] + curtain2 * palette.aurora2[1]) * shimmer;
+        b += (curtain1 * palette.aurora1[2] + curtain2 * palette.aurora2[2]) * shimmer;
       }
 
-      // Sürekli 3D yön tabanlı yıldızlar (köşelerde kesilmez)
       if (el > 0.04) {
         const gx = Math.floor((nx + 1) * 150);
         const gy = Math.floor((ny + 1) * 150);
@@ -4964,13 +5527,12 @@ function generatePanoramaFacePng(faceIdx, size = 384) {
         const frac = h - Math.floor(h);
         if (frac > 0.992) {
           const star = Math.min(1, (frac - 0.992) / 0.008) * Math.min(1, (el - 0.04) * 4.5);
-          r += star * 215;
-          g += star * 225;
-          b += star * 255;
+          r += star * 190;
+          g += star * 200;
+          b += star * 225;
         }
       }
 
-      // 360° çok katmanlı uzak dağ silüetleri (ufkun hemen altında sinematik derinlik)
       const farPeak =
         -0.04 +
         Math.sin(az * 3.0 + 0.5) * 0.055 +
@@ -4984,15 +5546,15 @@ function generatePanoramaFacePng(faceIdx, size = 384) {
 
       if (el < farPeak) {
         const rim = Math.exp(-Math.pow((farPeak - el) * 42, 2));
-        r = 10 + rim * 28;
-        g = 14 + rim * 36;
-        b = 30 + rim * 64;
+        r = palette.skyBase[0] + rim * palette.mountainRim[0];
+        g = palette.skyBase[1] + rim * palette.mountainRim[1];
+        b = palette.skyBase[2] + rim * palette.mountainRim[2];
       }
       if (el < nearPeak) {
         const depth = Math.max(0, Math.min(1, (nearPeak - el) * 3.5));
-        r = 6 * (1 - depth * 0.4);
-        g = 8 * (1 - depth * 0.4);
-        b = 18 * (1 - depth * 0.3);
+        r = Math.max(4, palette.skyBase[0] * (0.75 - depth * 0.3));
+        g = Math.max(5, palette.skyBase[1] * (0.75 - depth * 0.3));
+        b = Math.max(8, palette.skyBase[2] * (0.75 - depth * 0.25));
       }
 
       const idx = (y * size + x) * 4;
@@ -5005,14 +5567,62 @@ function generatePanoramaFacePng(faceIdx, size = 384) {
   return encodeRgbaPng(size, size, rgba);
 }
 
-function generateModernButtonPng(mode, w = 200, h = 24) {
+function generateThemedBackdropPng(w = 640, h = 360, palette = getInGameThemePalette()) {
   const rgba = Buffer.alloc(w * h * 4);
+  const st = palette.auroraStrength;
+  for (let y = 0; y < h; y++) {
+    const ny = y / (h - 1);
+    for (let x = 0; x < w; x++) {
+      const nx = x / (w - 1);
+      // Sağ kısım hafif daha aydınlık, sol/alt kısım koyu (temiz metin okunabilirliği)
+      const vignette = 0.58 + nx * 0.42 - Math.max(0, ny - 0.65) * 0.55;
+      const horizon = Math.exp(-Math.pow((ny - 0.54) * 4.5, 2));
+
+      let r = palette.skyBase[0] + horizon * palette.horizonGlow[0] * 0.9;
+      let g = palette.skyBase[1] + horizon * palette.horizonGlow[1] * 0.9;
+      let b = palette.skyBase[2] + horizon * palette.horizonGlow[2] * 0.9;
+
+      if (ny < 0.58) {
+        const wave = 0.22 + Math.sin(nx * 5.2 + 0.8) * 0.08;
+        const glow = Math.exp(-Math.pow((ny - wave) * 6.5, 2)) * (0.5 + 0.5 * Math.sin(nx * 9.0)) * st;
+        r += glow * (palette.aurora1[0] * 0.55 + palette.aurora2[0] * 0.45);
+        g += glow * (palette.aurora1[1] * 0.55 + palette.aurora2[1] * 0.45);
+        b += glow * (palette.aurora1[2] * 0.55 + palette.aurora2[2] * 0.45);
+      }
+
+      const ridge1 = 0.56 - Math.sin(nx * 4.5 + 0.2) * 0.08 - Math.cos(nx * 11.0) * 0.03;
+      const ridge2 = 0.64 - Math.cos(nx * 5.8 - 0.9) * 0.055 - Math.sin(nx * 15.0) * 0.02;
+      if (ny > ridge1) {
+        const rim = Math.exp(-Math.pow((ny - ridge1) * 55, 2));
+        r = palette.skyBase[0] * 0.9 + rim * palette.mountainRim[0];
+        g = palette.skyBase[1] * 0.9 + rim * palette.mountainRim[1];
+        b = palette.skyBase[2] * 0.9 + rim * palette.mountainRim[2];
+      }
+      if (ny > ridge2) {
+        r = palette.skyBase[0] * 0.65;
+        g = palette.skyBase[1] * 0.65;
+        b = palette.skyBase[2] * 0.7;
+      }
+
+      const idx = (y * w + x) * 4;
+      rgba[idx] = Math.max(0, Math.min(255, Math.round(r * vignette)));
+      rgba[idx + 1] = Math.max(0, Math.min(255, Math.round(g * vignette)));
+      rgba[idx + 2] = Math.max(0, Math.min(255, Math.round(b * vignette)));
+      rgba[idx + 3] = 255;
+    }
+  }
+  return encodeRgbaPng(w, h, rgba);
+}
+
+function generateModernButtonPng(mode, w = 200, h = 24, palette = getInGameThemePalette()) {
+  const rgba = Buffer.alloc(w * h * 4);
+  const [ar, ag, ab] = palette.accentRgb;
+  const [a2r, a2g, a2b] = palette.accent2Rgb;
   for (let y = 0; y < h; y++) {
     const ny = y / (h - 1);
     for (let x = 0; x < w; x++) {
       const idx = (y * w + x) * 4;
       const nx = x / (w - 1);
-      // Köşeleri 2px yumuşat
       const cornerDist =
         (x < 2 && y < 2 && x + y < 2) ||
         (x >= w - 2 && y < 2 && w - 1 - x + y < 2) ||
@@ -5032,38 +5642,37 @@ function generateModernButtonPng(mode, w = 200, h = 24) {
         rgba[idx + 2] = isBorder ? 68 : 28;
         rgba[idx + 3] = isBorder ? 150 : 135;
       } else if (mode === 'primary' || mode === 'primary_hover') {
-        const boost = mode === 'primary_hover' ? 20 : 0;
-        rgba[idx] = Math.min(255, Math.round(74 - nx * 14 + (1 - ny) * 8 + boost));
-        rgba[idx + 1] = Math.min(255, Math.round(104 - nx * 16 + (1 - ny) * 10 + boost));
-        rgba[idx + 2] = Math.min(255, Math.round(240 - nx * 18 + (1 - ny) * 8 + boost));
+        const boost = mode === 'primary_hover' ? 22 : 0;
+        const mix = palette.neon ? nx * 0.55 : 0.15 * nx;
+        const pr = Math.round(ar * (1 - mix) + a2r * mix + (1 - ny) * 10 + boost);
+        const pg = Math.round(ag * (1 - mix) + a2g * mix + (1 - ny) * 10 + boost);
+        const pb = Math.round(ab * (1 - mix) + a2b * mix + (1 - ny) * 10 + boost);
+        rgba[idx] = Math.min(255, pr);
+        rgba[idx + 1] = Math.min(255, pg);
+        rgba[idx + 2] = Math.min(255, pb);
         rgba[idx + 3] = isBorder ? 255 : 242;
       } else if (mode === 'highlighted') {
-        if (isBorder) {
-          rgba[idx] = 128;
-          rgba[idx + 1] = 152;
-          rgba[idx + 2] = 248;
-          rgba[idx + 3] = 220;
-        } else if (isLeftAccent) {
-          rgba[idx] = 112;
-          rgba[idx + 1] = 140;
-          rgba[idx + 2] = 250;
-          rgba[idx + 3] = 255;
+        if (isBorder || isLeftAccent) {
+          rgba[idx] = Math.min(255, Math.round(ar * 0.8 + a2r * 0.2));
+          rgba[idx + 1] = Math.min(255, Math.round(ag * 0.8 + a2g * 0.2));
+          rgba[idx + 2] = Math.min(255, Math.round(ab * 0.8 + a2b * 0.2));
+          rgba[idx + 3] = isBorder ? 215 : 255;
         } else {
-          rgba[idx] = Math.round(26 + (1 - ny) * 10);
-          rgba[idx + 1] = Math.round(33 + (1 - ny) * 12);
-          rgba[idx + 2] = Math.round(52 + (1 - ny) * 16);
-          rgba[idx + 3] = 236;
+          rgba[idx] = Math.round(22 + (1 - ny) * 8 + ar * 0.05);
+          rgba[idx + 1] = Math.round(26 + (1 - ny) * 10 + ag * 0.05);
+          rgba[idx + 2] = Math.round(38 + (1 - ny) * 12 + ab * 0.06);
+          rgba[idx + 3] = 234;
         }
       } else {
         if (isBorder) {
           rgba[idx] = 255;
           rgba[idx + 1] = 255;
           rgba[idx + 2] = 255;
-          rgba[idx + 3] = 44;
+          rgba[idx + 3] = 42;
         } else {
-          rgba[idx] = Math.round(14 + (1 - ny) * 6);
-          rgba[idx + 1] = Math.round(18 + (1 - ny) * 7);
-          rgba[idx + 2] = Math.round(28 + (1 - ny) * 9);
+          rgba[idx] = Math.round(12 + (1 - ny) * 6 + palette.skyBase[0] * 0.25);
+          rgba[idx + 1] = Math.round(14 + (1 - ny) * 7 + palette.skyBase[1] * 0.25);
+          rgba[idx + 2] = Math.round(20 + (1 - ny) * 8 + palette.skyBase[2] * 0.25);
           rgba[idx + 3] = 214;
         }
       }
@@ -5072,26 +5681,27 @@ function generateModernButtonPng(mode, w = 200, h = 24) {
   return encodeRgbaPng(w, h, rgba);
 }
 
-function generateGlassSidebarPng(w = 64, h = 64) {
+function generateGlassSidebarPng(w = 64, h = 64, palette = getInGameThemePalette()) {
   const rgba = Buffer.alloc(w * h * 4);
+  const [ar, ag, ab] = palette.accentRgb;
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const idx = (y * w + x) * 4;
       const isOuter = x === 0 || y === 0 || y === h - 1;
       if (x === w - 1) {
-        rgba[idx] = 124;
-        rgba[idx + 1] = 140;
-        rgba[idx + 2] = 245;
-        rgba[idx + 3] = 95;
+        rgba[idx] = ar;
+        rgba[idx + 1] = ag;
+        rgba[idx + 2] = ab;
+        rgba[idx + 3] = palette.neon ? 130 : 82;
       } else if (isOuter) {
         rgba[idx] = 255;
         rgba[idx + 1] = 255;
         rgba[idx + 2] = 255;
-        rgba[idx + 3] = 36;
+        rgba[idx + 3] = 34;
       } else {
-        rgba[idx] = 10;
-        rgba[idx + 1] = 13;
-        rgba[idx + 2] = 22;
+        rgba[idx] = palette.skyBase[0];
+        rgba[idx + 1] = palette.skyBase[1];
+        rgba[idx + 2] = palette.skyBase[2];
         rgba[idx + 3] = 216;
       }
     }
@@ -5099,7 +5709,7 @@ function generateGlassSidebarPng(w = 64, h = 64) {
   return encodeRgbaPng(w, h, rgba);
 }
 
-function generateLoadingCardPng(w = 320, h = 148) {
+function generateLoadingCardPng(w = 320, h = 148, palette = getInGameThemePalette()) {
   const rgba = Buffer.alloc(w * h * 4);
   const rCorner = 14;
   for (let y = 0; y < h; y++) {
@@ -5116,22 +5726,22 @@ function generateLoadingCardPng(w = 320, h = 148) {
         y === h - 1 ||
         (dx > 0 && dy > 0 && dist >= rCorner - 1.3);
       if (isEdge) {
-        rgba[idx] = 255;
-        rgba[idx + 1] = 255;
-        rgba[idx + 2] = 255;
-        rgba[idx + 3] = 48;
+        rgba[idx] = palette.neon ? palette.accentRgb[0] : 255;
+        rgba[idx + 1] = palette.neon ? palette.accentRgb[1] : 255;
+        rgba[idx + 2] = palette.neon ? palette.accentRgb[2] : 255;
+        rgba[idx + 3] = palette.neon ? 130 : 48;
       } else {
-        rgba[idx] = 9;
-        rgba[idx + 1] = 12;
-        rgba[idx + 2] = 22;
-        rgba[idx + 3] = 218;
+        rgba[idx] = palette.skyBase[0];
+        rgba[idx + 1] = palette.skyBase[1];
+        rgba[idx + 2] = palette.skyBase[2];
+        rgba[idx + 3] = 222;
       }
     }
   }
   return encodeRgbaPng(w, h, rgba);
 }
 
-// 5x7 piksel font ile keskin, şeffaf arka planlı parlayan "LUMORA" + küp ikonu PNG üretici
+// 5x7 piksel font ile temaya uyumlu "LUMORA CLIENT" PNG üretici
 const PIXEL_FONT_5X7 = {
   L: ['10000', '10000', '10000', '10000', '10000', '10000', '11111'],
   U: ['10001', '10001', '10001', '10001', '10001', '10001', '01110'],
@@ -5147,7 +5757,7 @@ const PIXEL_FONT_5X7 = {
   ' ': ['00000', '00000', '00000', '00000', '00000', '00000', '00000']
 };
 
-function generateLumoraLogoPng(w = 320, h = 92) {
+function generateLumoraLogoPng(w = 320, h = 92, palette = getInGameThemePalette()) {
   const rgba = Buffer.alloc(w * h * 4);
   const putPx = (x, y, r, g, b, a = 255) => {
     if (x < 0 || y < 0 || x >= w || y >= h) return;
@@ -5158,7 +5768,9 @@ function generateLumoraLogoPng(w = 320, h = 92) {
     rgba[idx + 3] = a;
   };
 
-  // Sol tarafta parlayan gradient Lumora rozet karesi
+  const [ar, ag, ab] = palette.accentRgb;
+  const [a2r, a2g, a2b] = palette.accent2Rgb;
+
   const bx = 12;
   const by = 16;
   const bs = 52;
@@ -5168,9 +5780,9 @@ function generateLumoraLogoPng(w = 320, h = 92) {
       const dy = Math.min(y, bs - 1 - y);
       if (dx + dy < 8) continue;
       const t = (x + y) / (bs * 2);
-      const r = Math.round(124 + t * (32 - 124));
-      const g = Math.round(92 + t * (214 - 92));
-      const b = Math.round(255 + t * (168 - 255));
+      const r = Math.round(ar + t * (a2r - ar));
+      const g = Math.round(ag + t * (a2g - ag));
+      const b = Math.round(ab + t * (a2b - ab));
       putPx(bx + x, by + y, r, g, b, 255);
       const cx = Math.abs(x - bs / 2);
       const cy = Math.abs(y - bs / 2);
@@ -5179,7 +5791,6 @@ function generateLumoraLogoPng(w = 320, h = 92) {
     }
   }
 
-  // Büyük "LUMORA" yazısı (ölçek 6x)
   const word = 'LUMORA';
   const scale = 6;
   const startX = 80;
@@ -5191,14 +5802,14 @@ function generateLumoraLogoPng(w = 320, h = 92) {
       for (let gx = 0; gx < 5; gx++) {
         if (glyph[gy][gx] !== '1') continue;
         const t = (ci * 6 + gx) / (word.length * 6);
-        const r = Math.round(238 - t * 65);
-        const g = Math.round(232 + t * 20);
-        const b = Math.round(255 - t * 20);
+        const r = Math.round(240 + t * (a2r - 240) * 0.25);
+        const g = Math.round(242 + t * (a2g - 242) * 0.25);
+        const b = Math.round(250 + t * (a2b - 250) * 0.25);
         for (let sy = 0; sy < scale; sy++) {
           for (let sx = 0; sx < scale; sx++) {
             const px = startX + ci * (6 * scale) + gx * scale + sx;
             const py = startY + gy * scale + sy;
-            putPx(px + 2, py + 2, 12, 10, 32, 175);
+            putPx(px + 2, py + 2, 8, 10, 20, 175);
             putPx(px, py, r, g, b, 255);
           }
         }
@@ -5206,7 +5817,6 @@ function generateLumoraLogoPng(w = 320, h = 92) {
     }
   }
 
-  // Alt başlık: "CLIENT" (ölçek 2x, turkuaz)
   const sub = 'CLIENT';
   const subScale = 2;
   const subX = 82;
@@ -5219,7 +5829,7 @@ function generateLumoraLogoPng(w = 320, h = 92) {
         if (glyph[gy][gx] !== '1') continue;
         for (let sy = 0; sy < subScale; sy++) {
           for (let sx = 0; sx < subScale; sx++) {
-            putPx(subX + ci * (8 * subScale) + gx * subScale + sx, subY + gy * subScale + sy, 32, 214, 168, 245);
+            putPx(subX + ci * (8 * subScale) + gx * subScale + sx, subY + gy * subScale + sy, a2r, a2g, a2b, 240);
           }
         }
       }
@@ -5229,7 +5839,7 @@ function generateLumoraLogoPng(w = 320, h = 92) {
   return encodeRgbaPng(w, h, rgba);
 }
 
-function buildLumoraMenuPackZip(destZipPath) {
+function buildLumoraMenuPackZip(destZipPath, palette = getInGameThemePalette()) {
   const zip = new AdmZip();
   // Hem klasik 1.20–1.21.8 (pack_format + supported_formats) hem de yeni 1.21.9 / 26.x (min_format + max_format) tam uyumlu!
   const mcmeta = {
@@ -5238,7 +5848,7 @@ function buildLumoraMenuPackZip(destZipPath) {
       min_format: 15,
       max_format: 999,
       supported_formats: [15, 999],
-      description: '§dLumora §bClient UI v2 §7(360° Aurora Panorama & Modern Glass UI)'
+      description: `§bLumora Client UI §7(${palette.name} · All-Version Panorama & Glass UI)`
     }
   };
   zip.addFile('pack.mcmeta', Buffer.from(JSON.stringify(mcmeta, null, 2), 'utf8'));
@@ -5248,34 +5858,29 @@ function buildLumoraMenuPackZip(destZipPath) {
     zip.addFile('pack.png', fs.readFileSync(iconFile));
   }
 
-  // Dikişsiz 360° 3D küp-harita panorama yüzeyleri
   for (let i = 0; i < 6; i++) {
     zip.addFile(
       `assets/minecraft/textures/gui/title/background/panorama_${i}.png`,
-      generatePanoramaFacePng(i, 384)
+      generatePanoramaFacePng(i, 384, palette)
     );
   }
 
-  // Yumuşak karartma katmanı (panorama_overlay.png)
   const overlay = Buffer.alloc(16 * 16 * 4);
   for (let i = 0; i < overlay.length; i += 4) {
-    overlay[i] = 6;
-    overlay[i + 1] = 8;
-    overlay[i + 2] = 20;
-    overlay[i + 3] = 48;
+    overlay[i] = palette.skyBase[0];
+    overlay[i + 1] = palette.skyBase[1];
+    overlay[i + 2] = palette.skyBase[2];
+    overlay[i + 3] = 56;
   }
   zip.addFile('assets/minecraft/textures/gui/title/background/panorama_overlay.png', encodeRgbaPng(16, 16, overlay));
 
-  // Modern cam buton dokuları (MC 1.20.2+ ve 26.x sprite sistemi)
-  zip.addFile('assets/minecraft/textures/gui/sprites/widget/button.png', generateModernButtonPng('normal', 200, 20));
-  zip.addFile('assets/minecraft/textures/gui/sprites/widget/button_highlighted.png', generateModernButtonPng('highlighted', 200, 20));
-  zip.addFile('assets/minecraft/textures/gui/sprites/widget/button_disabled.png', generateModernButtonPng('disabled', 200, 20));
+  zip.addFile('assets/minecraft/textures/gui/sprites/widget/button.png', generateModernButtonPng('normal', 200, 20, palette));
+  zip.addFile('assets/minecraft/textures/gui/sprites/widget/button_highlighted.png', generateModernButtonPng('highlighted', 200, 20, palette));
+  zip.addFile('assets/minecraft/textures/gui/sprites/widget/button_disabled.png', generateModernButtonPng('disabled', 200, 20, palette));
 
-  // Özel Lumora splash yazıları
   const splashes = [
     'Lumora Client UI Active!',
     'Open Source & Fast!',
-    'Aurora 360° Panorama!',
     'Modrinth + CurseForge Ready!',
     '3D Skin Studio Inside!',
     'Zero Ads, Pure Minecraft!',
@@ -5361,25 +5966,28 @@ function patchFancyMenuOptions(fmRoot) {
   fs.writeFileSync(fmOptsPath, outLines.join('\n'), 'utf8');
 }
 
-// LabyMod / Badlion tarzı sol cam menü + 3D canlı oyuncu karakterli FancyMenu v3 düzeni
-function writeLumoraFancyMenuLayout(instDir) {
+// LabyMod / Badlion tarzı sol cam menü + 3D canlı oyuncu karakterli FancyMenu v3 düzeni (Temaya göre uyumlu)
+function writeLumoraFancyMenuLayout(instDir, palette = getInGameThemePalette()) {
   const fmRoot = path.join(instDir, 'config', 'fancymenu');
   const assetsDir = path.join(fmRoot, 'assets');
   const customDir = path.join(fmRoot, 'customization');
   fs.mkdirSync(assetsDir, { recursive: true });
   fs.mkdirSync(customDir, { recursive: true });
 
-  fs.writeFileSync(path.join(assetsDir, 'lumora_logo.png'), generateLumoraLogoPng(320, 92));
-  fs.writeFileSync(path.join(assetsDir, 'lumora_sidebar.png'), generateGlassSidebarPng(64, 64));
-  fs.writeFileSync(path.join(assetsDir, 'lumora_loading_card.png'), generateLoadingCardPng(320, 148));
-  fs.writeFileSync(path.join(assetsDir, 'lumora_btn_normal.png'), generateModernButtonPng('normal', 200, 24));
-  fs.writeFileSync(path.join(assetsDir, 'lumora_btn_hover.png'), generateModernButtonPng('highlighted', 200, 24));
-  fs.writeFileSync(path.join(assetsDir, 'lumora_btn_play.png'), generateModernButtonPng('primary', 200, 26));
-  fs.writeFileSync(path.join(assetsDir, 'lumora_btn_play_hover.png'), generateModernButtonPng('primary_hover', 200, 26));
+  fs.writeFileSync(path.join(assetsDir, 'lumora_logo.png'), generateLumoraLogoPng(320, 92, palette));
+  fs.writeFileSync(path.join(assetsDir, 'lumora_sidebar.png'), generateGlassSidebarPng(64, 64, palette));
+  fs.writeFileSync(path.join(assetsDir, 'lumora_loading_card.png'), generateLoadingCardPng(320, 148, palette));
+  fs.writeFileSync(path.join(assetsDir, 'lumora_btn_normal.png'), generateModernButtonPng('normal', 200, 24, palette));
+  fs.writeFileSync(path.join(assetsDir, 'lumora_btn_hover.png'), generateModernButtonPng('highlighted', 200, 24, palette));
+  fs.writeFileSync(path.join(assetsDir, 'lumora_btn_play.png'), generateModernButtonPng('primary', 200, 26, palette));
+  fs.writeFileSync(path.join(assetsDir, 'lumora_btn_play_hover.png'), generateModernButtonPng('primary_hover', 200, 26, palette));
 
+  // Aurora varsayılan temasında özel v2 arka planı kullan; diğer temalarda temaya özel üretilen sahneyi yaz
   const heroSrc = path.join(__dirname, 'assets', 'hero-bg.png');
-  if (fs.existsSync(heroSrc)) {
+  if (palette.name === 'aurora' && !palette.neon && fs.existsSync(heroSrc)) {
     fs.copyFileSync(heroSrc, path.join(assetsDir, 'lumora_bg.png'));
+  } else {
+    fs.writeFileSync(path.join(assetsDir, 'lumora_bg.png'), generateThemedBackdropPng(640, 360, palette));
   }
 
   const hasHeroBg = fs.existsSync(path.join(assetsDir, 'lumora_bg.png'));
@@ -5630,8 +6238,8 @@ function hasDrippyLoadingInstalled(instDir) {
   return fs.readdirSync(modsDir).some((f) => /drippy/i.test(f) && /\.jar$/i.test(f));
 }
 
-// Drippy Loading Screen modunu manzaralı Lumora Client yükleme ekranına dönüştürür (kırmızı Mojang ekranını kaldırır)
-function writeLumoraDrippyLoadingLayout(instDir) {
+// Drippy Loading Screen modunu launcher temasına uyumlu animasyonlu açılış ekranına dönüştürür
+function writeLumoraDrippyLoadingLayout(instDir, palette = getInGameThemePalette()) {
   const customDir = path.join(instDir, 'config', 'fancymenu', 'customization');
   const assetsDir = path.join(instDir, 'config', 'fancymenu', 'assets');
   fs.mkdirSync(customDir, { recursive: true });
@@ -5671,7 +6279,7 @@ customization {
     : `
 customization {
   action = setbackgroundcolor
-  color = #090D16
+  color = ${palette.bgHex}
 }
 `
 }
@@ -5689,7 +6297,8 @@ element {
   element_type = image
   instance_identifier = lumora_loading_panel
   appearance_delay = no_delay
-  fade_in_v2 = no_fading
+  fade_in_v2 = first_time
+  fade_in_speed = 1.6
   fade_out = false
   orientation = mid-centered
   x = -160
@@ -5705,8 +6314,10 @@ element {
   nine_slice_texture = false
   element_type = image
   instance_identifier = lumora_loading_logo
-  appearance_delay = no_delay
-  fade_in_v2 = no_fading
+  appearance_delay = first_time
+  appearance_delay_seconds = 0.08
+  fade_in_v2 = first_time
+  fade_in_speed = 1.4
   fade_out = false
   orientation = mid-centered
   x = -110
@@ -5723,19 +6334,24 @@ vanilla_button {
   y = 32
   width = 248
   height = 10
-  bar_color = #637BFF
-  background_color = #141926
-  border_color = #2B344D
+  bar_color = ${palette.accentHex}
+  background_color = ${palette.bgHex}
+  border_color = ${palette.borderHex}
   is_hidden = false
 }
 `;
   fs.writeFileSync(path.join(customDir, 'drippy_loading_overlay_layout.txt'), content, 'utf8');
 }
 
-async function ensureLumoraClientUiForLaunch(inst, instDir) {
+async function ensureLumoraClientUiForLaunch(inst, instDir, uiOpts = {}) {
+  const s = loadSettings();
+  const palette = getInGameThemePalette(
+    uiOpts.theme !== undefined ? uiOpts.theme : s.theme,
+    uiOpts.neon !== undefined ? uiOpts.neon : s.neonEffectsEnabled
+  );
   const zipPath = path.join(instDir, 'resourcepacks', LUMORA_MENU_PACK_FILE);
   const optionsPath = path.join(instDir, 'options.txt');
-  buildLumoraMenuPackZip(zipPath);
+  buildLumoraMenuPackZip(zipPath, palette);
   setMenuPackInOptions(optionsPath, true);
 
   if (inst && inst.loader && inst.loader !== 'vanilla' && inst.loader !== 'optifine') {
@@ -5760,9 +6376,9 @@ async function ensureLumoraClientUiForLaunch(inst, instDir) {
       }).catch(() => {});
     }
     if (hasFancyMenuInstalled(instDir)) {
-      writeLumoraFancyMenuLayout(instDir);
+      writeLumoraFancyMenuLayout(instDir, palette);
       if (hasDrippyLoadingInstalled(instDir)) {
-        writeLumoraDrippyLoadingLayout(instDir);
+        writeLumoraDrippyLoadingLayout(instDir, palette);
       }
     }
   }
@@ -5847,7 +6463,9 @@ ipcMain.handle('menuPack:toggle', async (_e, { instanceId, enabled }) => {
 
     let clientUiInstalled = false;
     if (enabled) {
-      buildLumoraMenuPackZip(zipPath);
+      const s = loadSettings();
+      const palette = getInGameThemePalette(s.theme, s.neonEffectsEnabled);
+      buildLumoraMenuPackZip(zipPath, palette);
       setMenuPackInOptions(optionsPath, true);
 
       // Modlu profilde LabyMod/Badlion tarzı FancyMenu v3 düzeni + açılış animasyonunu kur
@@ -5864,7 +6482,7 @@ ipcMain.handle('menuPack:toggle', async (_e, { instanceId, enabled }) => {
             });
           }
           if (hasFancyMenuInstalled(instDir)) {
-            writeLumoraFancyMenuLayout(instDir);
+            writeLumoraFancyMenuLayout(instDir, palette);
             clientUiInstalled = true;
           }
         } catch (fmErr) {

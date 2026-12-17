@@ -2456,6 +2456,69 @@
     if (EXTRA_TRANSLATIONS[k]) Object.assign(EXTRA_TRANSLATIONS[k], obj);
   }
 
+  const V210_TRANSLATIONS = {
+    tr: {
+      store_src_mr: '🟢 Modrinth',
+      store_src_cf: '🔥 CurseForge',
+      mr_page_title: 'İçerik Mağazası (Modrinth & CurseForge)',
+      mr_page_sub: 'Modrinth ve CurseForge üzerindeki tüm mod, modpack, shader ve kaynak paketlerini tek tıkla kur.',
+      mr_tab_modpack: '📦 Modpack',
+      mr_installing_pack: '⏳ Modpack indiriliyor...'
+    },
+    en: {
+      store_src_mr: '🟢 Modrinth',
+      store_src_cf: '🔥 CurseForge',
+      mr_page_title: 'Content Store (Modrinth & CurseForge)',
+      mr_page_sub: 'Search and 1-click install mods, modpacks, shaders, and resource packs from Modrinth and CurseForge.',
+      mr_tab_modpack: '📦 Modpack',
+      mr_installing_pack: '⏳ Installing modpack...'
+    },
+    de: {
+      store_src_mr: '🟢 Modrinth',
+      store_src_cf: '🔥 CurseForge',
+      mr_page_title: 'Content-Store (Modrinth & CurseForge)',
+      mr_page_sub: 'Mods, Modpacks, Shader und Resourcepacks direkt von Modrinth und CurseForge installieren.',
+      mr_tab_modpack: '📦 Modpack',
+      mr_installing_pack: '⏳ Modpack wird installiert...'
+    },
+    es: {
+      store_src_mr: '🟢 Modrinth',
+      store_src_cf: '🔥 CurseForge',
+      mr_page_title: 'Tienda de Contenido (Modrinth & CurseForge)',
+      mr_page_sub: 'Instala mods, modpacks, shaders y paquetes de recursos de Modrinth y CurseForge en un clic.',
+      mr_tab_modpack: '📦 Modpack',
+      mr_installing_pack: '⏳ Instalando modpack...'
+    },
+    ru: {
+      store_src_mr: '🟢 Modrinth',
+      store_src_cf: '🔥 CurseForge',
+      mr_page_title: 'Магазин (Modrinth & CurseForge)',
+      mr_page_sub: 'Устанавливайте моды, сборки, шейдеры и ресурс-паки с Modrinth и CurseForge в один клик.',
+      mr_tab_modpack: '📦 Сборки',
+      mr_installing_pack: '⏳ Установка сборки...'
+    },
+    fr: {
+      store_src_mr: '🟢 Modrinth',
+      store_src_cf: '🔥 CurseForge',
+      mr_page_title: 'Boutique (Modrinth & CurseForge)',
+      mr_page_sub: 'Installez mods, modpacks, shaders et packs de textures depuis Modrinth et CurseForge en un clic.',
+      mr_tab_modpack: '📦 Modpack',
+      mr_installing_pack: '⏳ Installation du modpack...'
+    },
+    pt: {
+      store_src_mr: '🟢 Modrinth',
+      store_src_cf: '🔥 CurseForge',
+      mr_page_title: 'Loja (Modrinth & CurseForge)',
+      mr_page_sub: 'Instale mods, modpacks, shaders e pacotes do Modrinth e CurseForge com um clique.',
+      mr_tab_modpack: '📦 Modpack',
+      mr_installing_pack: '⏳ Instalando modpack...'
+    }
+  };
+
+  for (const [k, obj] of Object.entries(V210_TRANSLATIONS)) {
+    if (EXTRA_TRANSLATIONS[k]) Object.assign(EXTRA_TRANSLATIONS[k], obj);
+  }
+
   for (const [k, obj] of Object.entries(EXTRA_TRANSLATIONS)) {
     if (TRANSLATIONS[k]) Object.assign(TRANSLATIONS[k], obj);
   }
@@ -2650,6 +2713,8 @@
     setText('#snowToggleTitle', d.snow_title);
     setText('#snowToggleHint', d.snow_hint);
     setText('#btnModrinthStrictToggle', d.mr_filter_all);
+    setText('#storeSrcModrinth', d.store_src_mr);
+    setText('#storeSrcCurseForge', d.store_src_cf);
     setText('#modDetailDepsTitle', d.md_deps_title);
     setText('#btnModDetailOpenWeb', d.md_open_web);
 

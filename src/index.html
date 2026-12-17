@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy"
-    content="default-src 'self'; img-src 'self' https://mc-heads.net https://cdn.modrinth.com https://*.modrinth.com https://launchercontent.mojang.com data:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+    content="default-src 'self'; img-src 'self' https://mc-heads.net https://cdn.modrinth.com https://*.modrinth.com https://media.forgecdn.net https://*.forgecdn.net https://launchercontent.mojang.com data:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
   <title>Lumora Launcher</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -52,7 +52,7 @@
       </div>
       <span class="brand-name">Lumora</span>
       <span class="beta-pill" id="betaChannelBadge" title="Beta Önizleme Kanalı — Normal sürümden bağımsız kurulur">🧪 BETA</span>
-      <span class="version-pill" id="appVersionBadge" title="Güncellemeleri kontrol et">v2.0.2-beta</span>
+      <span class="version-pill" id="appVersionBadge" title="Güncellemeleri kontrol et">v2.1.0-beta</span>
     </div>
 
     <nav class="sidebar main-nav">
@@ -442,11 +442,17 @@
         </div>
 
         <div class="modrinth-toolbar glass stagger-1">
-          <div class="sub-tabs" id="modrinthTypeTabs">
-            <button class="sub-tab active" data-mtype="mod">🧩 Modlar</button>
-            <button class="sub-tab" data-mtype="modpack">📦 Modpack (.mrpack)</button>
-            <button class="sub-tab" data-mtype="shader">✨ Shader</button>
-            <button class="sub-tab" data-mtype="resourcepack">🎨 Kaynak Paketi</button>
+          <div class="store-tabs-row">
+            <div class="sub-tabs store-source-tabs" id="storeSourceTabs">
+              <button class="sub-tab active" data-source="modrinth" id="storeSrcModrinth">🟢 Modrinth</button>
+              <button class="sub-tab" data-source="curseforge" id="storeSrcCurseForge">🔥 CurseForge</button>
+            </div>
+            <div class="sub-tabs" id="modrinthTypeTabs">
+              <button class="sub-tab active" data-mtype="mod">🧩 Modlar</button>
+              <button class="sub-tab" data-mtype="modpack">📦 Modpack</button>
+              <button class="sub-tab" data-mtype="shader">✨ Shader</button>
+              <button class="sub-tab" data-mtype="resourcepack">🎨 Kaynak Paketi</button>
+            </div>
           </div>
 
           <div class="modrinth-search-row">
@@ -486,6 +492,14 @@
               <span class="modrinth-count-info" id="modrinthCountBadge"></span>
             </div>
           </div>
+        </div>
+
+        <div class="modpack-progress-banner glass hidden" id="modpackProgressBanner">
+          <div class="progress-info">
+            <span id="mpProgLabel">Modpack hazırlanıyor...</span>
+            <span id="mpProgPct">0%</span>
+          </div>
+          <div class="progress"><div class="progress-bar" id="mpProgBar"></div></div>
         </div>
 
         <div class="modrinth-results stagger-2" id="modrinthResults"></div>
@@ -848,7 +862,7 @@
                 <div>
                   <div class="update-ver-line">
                     <h3>Lumora Launcher</h3>
-                    <span class="badge" id="currentVerText">v2.0.2-beta</span>
+                    <span class="badge" id="currentVerText">v2.1.0-beta</span>
                     <span class="verified-pill" id="releaseChannelPill">✓ Resmi Sürüm</span>
                   </div>
                   <p class="sub-sm" id="updateStatusTitle">Güncellemeler resmi GitHub sunucusu üzerinden otomatik denetlenir.</p>
