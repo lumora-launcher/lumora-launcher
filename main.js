@@ -667,6 +667,230 @@ function saveModMetaFile(instanceDir, meta) {
   fs.writeFileSync(p, JSON.stringify(meta, null, 2));
 }
 
+function normalizeModKey(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
+    .replace(/\b(fabric|forge|neoforge|quilt|mod|api|library|lib|mc\d+\.\d+(\.\d+)?)\b/gi, ' ')
+    .replace(/[^a-z0-9]/g, '');
+}
+
+function inspectInstalledModJar(fullPath) {
+  const res = { modIds: [], displayName: '', detectedLoaders: [] };
+  try {
+    const zip = new AdmZip(fullPath);
+    const fabricEntry = zip.getEntry('fabric.mod.json');
+    const quiltEntry = zip.getEntry('quilt.mod.json');
+    const neoEntry = zip.getEntry('META-INF/neoforge.mods.toml');
+    const forgeEntry = zip.getEntry('META-INF/mods.toml');
+
+    if (fabricEntry) {
+      res.detectedLoaders.push('fabric');
+      try {
+        const fj = JSON.parse(zip.readAsText(fabricEntry));
+        if (fj && fj.id) res.modIds.push(String(fj.id).toLowerCase());
+        if (fj && fj.name && !res.displayName) res.displayName = String(fj.name);
+      } catch {}
+    }
+    if (quiltEntry) {
+      if (!res.detectedLoaders.includes('quilt')) res.detectedLoaders.push('quilt');
+      try {
+        const qj = JSON.parse(zip.readAsText(quiltEntry));
+        const ql = qj && qj.quilt_loader;
+        if (ql && ql.id && !res.modIds.includes(String(ql.id).toLowerCase())) {
+          res.modIds.push(String(ql.id).toLowerCase());
+        }
+        if (ql && ql.metadata && ql.metadata.name && !res.displayName) {
+          res.displayName = String(ql.metadata.name);
+        }
+      } catch {}
+    }
+    if (neoEntry) {
+      res.detectedLoaders.push('neoforge');
+      try {
+        const parsed = parseForgeToml(zip.readAsText(neoEntry));
+        for (const id of parsed.modIds || []) {
+          if (!res.modIds.includes(id)) res.modIds.push(id);
+        }
+        if (parsed.displayName && !res.displayName) res.displayName = parsed.displayName;
+      } catch {}
+    }
+    if (forgeEntry) {
+      const txt = zip.readAsText(forgeEntry);
+      if (/neoforge/i.test(txt) && !neoEntry) {
+        res.detectedLoaders.push('neoforge');
+      } else {
+        res.detectedLoaders.push('forge');
+      }
+      try {
+        const parsed = parseForgeToml(txt);
+        for (const id of parsed.modIds || []) {
+          if (!res.modIds.includes(id)) res.modIds.push(id);
+        }
+        if (parsed.displayName && !res.displayName) res.displayName = parsed.displayName;
+      } catch {}
+    }
+  } catch {}
+  return res;
+}
+
+async function enrichMetaWithCrossSourceIds(instDir, fileName, destPath, metaEntry) {
+  try {
+    if (!fs.existsSync(destPath) || !metaEntry) return metaEntry;
+    const inspected = inspectInstalledModJar(destPath);
+    if (inspected.modIds.length) metaEntry.modIds = inspected.modIds;
+    if (inspected.detectedLoaders.length) metaEntry.detectedLoaders = inspected.detectedLoaders;
+
+    if (metaEntry.source === 'curseforge' && !metaEntry.modrinthProjectId) {
+      try {
+        const sha1 = sha1File(destPath);
+        const r = await fetch(`${MODRINTH_API}/version_files`, {
+          method: 'POST',
+          headers: { 'User-Agent': USER_AGENT, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ hashes: [sha1], algorithm: 'sha1' }),
+          signal: AbortSignal.timeout(4500)
+        });
+        if (r.ok) {
+          const map = await r.json();
+          const hit = map && map[sha1];
+          if (hit && hit.project_id) {
+            metaEntry.modrinthProjectId = hit.project_id;
+          }
+        }
+      } catch {}
+    }
+    const meta = loadModMetaFile(instDir);
+    meta[fileName] = metaEntry;
+    saveModMetaFile(instDir, meta);
+  } catch {}
+  return metaEntry;
+}
+
+function buildInstalledModIndex(instDir, instanceLoader = '') {
+  const modsDir = path.join(instDir, 'mods');
+  const meta = loadModMetaFile(instDir);
+  const projectIds = new Set();
+  const normalizedKeys = new Set();
+  const duplicates = [];
+  const wrongLoader = [];
+
+  if (!fs.existsSync(modsDir)) {
+    return { projectIds: [], normalizedKeys: [], duplicates, wrongLoader };
+  }
+
+  const entries = fs.readdirSync(modsDir, { withFileTypes: true }).filter((e) => e.isFile());
+  const byModId = new Map();
+  const byProjectId = new Map();
+  const jarRecords = [];
+
+  for (const e of entries) {
+    const enabled = !e.name.endsWith('.disabled');
+    const baseName = enabled ? e.name : e.name.slice(0, -'.disabled'.length);
+    if (!/\.(jar|zip)$/i.test(baseName)) continue;
+
+    const fullPath = path.join(modsDir, e.name);
+    const stat = fs.statSync(fullPath);
+    const info = meta[baseName] || {};
+
+    if (info.projectId) projectIds.add(String(info.projectId));
+    if (info.modrinthProjectId) projectIds.add(String(info.modrinthProjectId));
+    if (info.cfProjectId) projectIds.add(String(info.cfProjectId));
+
+    const inspected = /\.jar$/i.test(baseName)
+      ? inspectInstalledModJar(fullPath)
+      : { modIds: info.modIds || [], displayName: info.title || '', detectedLoaders: info.detectedLoaders || [] };
+
+    const candidates = [
+      info.title,
+      info.slug,
+      inspected.displayName,
+      ...(inspected.modIds || []),
+      baseName.replace(/\.jar$/i, '').replace(/[-_+]\d.*$/, '')
+    ];
+    for (const c of candidates) {
+      const k = normalizeModKey(c);
+      if (k && k.length >= 3) normalizedKeys.add(k);
+    }
+
+    if (enabled && /\.jar$/i.test(baseName)) {
+      jarRecords.push({
+        fileName: e.name,
+        mtimeMs: stat.mtimeMs,
+        title: info.title || inspected.displayName || baseName,
+        projectId: info.projectId ? String(info.projectId) : '',
+        modIds: inspected.modIds || [],
+        detectedLoaders: inspected.detectedLoaders || []
+      });
+    }
+  }
+
+  const hasConnector = jarRecords.some((r) =>
+    r.modIds.some((id) => id === 'connector' || id === 'sinytra_connector')
+  );
+
+  // Çift mod ve uyumsuz loader taraması (sadece etkin modlar)
+  for (const r of jarRecords) {
+    const primaryModId = r.modIds.find((id) => id && id !== 'examplemod' && id.length >= 2) || '';
+    if (primaryModId) {
+      if (!byModId.has(primaryModId)) byModId.set(primaryModId, []);
+      byModId.get(primaryModId).push(r);
+    } else if (r.projectId) {
+      if (!byProjectId.has(r.projectId)) byProjectId.set(r.projectId, []);
+      byProjectId.get(r.projectId).push(r);
+    }
+
+    if (
+      r.detectedLoaders.length > 0 &&
+      instanceLoader &&
+      ['fabric', 'quilt', 'forge', 'neoforge'].includes(instanceLoader)
+    ) {
+      const okLoader =
+        r.detectedLoaders.includes(instanceLoader) ||
+        (instanceLoader === 'quilt' && r.detectedLoaders.includes('fabric')) ||
+        (hasConnector && (instanceLoader === 'forge' || instanceLoader === 'neoforge') && r.detectedLoaders.includes('fabric'));
+      if (!okLoader) {
+        wrongLoader.push({
+          fileName: r.fileName,
+          title: r.title,
+          detectedLoaders: r.detectedLoaders,
+          expectedLoader: instanceLoader
+        });
+      }
+    }
+  }
+
+  for (const groupMap of [byModId, byProjectId]) {
+    for (const [key, list] of groupMap.entries()) {
+      if (list.length < 2) continue;
+      const sorted = [...list].sort((a, b) => b.mtimeMs - a.mtimeMs);
+      const keep = sorted[0];
+      for (let i = 1; i < sorted.length; i++) {
+        duplicates.push({
+          fileName: sorted[i].fileName,
+          keepFileName: keep.fileName,
+          title: sorted[i].title,
+          key
+        });
+      }
+    }
+  }
+
+  return {
+    projectIds: Array.from(projectIds),
+    normalizedKeys: Array.from(normalizedKeys),
+    duplicates,
+    wrongLoader
+  };
+}
+
+ipcMain.handle('instance:healthScan', (_e, { instanceId }) => {
+  const inst = loadInstances().find((x) => x.id === instanceId);
+  if (!inst) return { ok: false, projectIds: [], normalizedKeys: [], duplicates: [], wrongLoader: [] };
+  const instDir = getInstanceDir(inst.id);
+  const res = buildInstalledModIndex(instDir, inst.loader);
+  return { ok: true, ...res };
+});
+
 ipcMain.handle('instance:content:list', (_e, { instanceId, type }) => {
   const instDir = getInstanceDir(instanceId);
   const sub = folderForType(type);
@@ -695,9 +919,13 @@ ipcMain.handle('instance:content:list', (_e, { instanceId, type }) => {
       title: info.title || baseName.replace(/\.(jar|zip)$/i, ''),
       versionNumber: info.versionNumber || '',
       projectId: info.projectId || null,
+      modrinthProjectId: info.modrinthProjectId || null,
+      source: info.source || '',
       versionId: info.versionId || null,
       iconUrl: info.iconUrl || null,
-      author: info.author || ''
+      author: info.author || '',
+      modIds: info.modIds || [],
+      detectedLoaders: info.detectedLoaders || []
     });
   }
   items.sort((a, b) => a.title.localeCompare(b.title));
@@ -789,9 +1017,23 @@ function getMinorVersionFamily(mcVersion) {
 }
 
 function getLoaderFacetList(loader) {
-  if (!loader || loader === 'vanilla' || loader === 'optifine') return null;
+  if (!loader || loader === 'all' || loader === 'vanilla' || loader === 'optifine') return null;
   if (loader === 'quilt') return ['categories:quilt', 'categories:fabric'];
   return [`categories:${loader}`];
+}
+
+const KNOWN_MOD_LOADERS = ['fabric', 'forge', 'neoforge', 'quilt'];
+function extractModrinthLoaders(hit) {
+  const src = [
+    ...(Array.isArray(hit && hit.loaders) ? hit.loaders : []),
+    ...(Array.isArray(hit && hit.categories) ? hit.categories : [])
+  ];
+  const out = [];
+  for (const item of src) {
+    const l = String(item || '').toLowerCase();
+    if (KNOWN_MOD_LOADERS.includes(l) && !out.includes(l)) out.push(l);
+  }
+  return out;
 }
 
 async function fetchModrinthSearchRaw({ query, facets, offset, limit, sort }) {
@@ -862,6 +1104,8 @@ function scoreModrinthHit(hit, queryRaw) {
 
 ipcMain.handle('modrinth:search', async (_e, { query, projectType, mcVersion, loader, category = '', offset = 0, limit = 48, sort = 'downloads', strictOnly = false }) => {
   const pType = projectType || 'mod';
+  const effMcVer = mcVersion && mcVersion !== 'all' ? mcVersion : '';
+  const effLoader = loader && loader !== 'all' ? loader : '';
   let rawQuery = String(query || '').trim();
   let directHit = null;
 
@@ -880,13 +1124,13 @@ ipcMain.handle('modrinth:search', async (_e, { query, projectType, mcVersion, lo
       if (pRes.ok) {
         const p = await pRes.json();
         if (p && p.id && (!pType || p.project_type === pType)) {
-          const exactVer = !mcVersion || (Array.isArray(p.game_versions) && p.game_versions.includes(mcVersion));
+          const exactVer = !effMcVer || (Array.isArray(p.game_versions) && p.game_versions.includes(effMcVer));
           const exactLoader =
             pType !== 'mod' ||
-            !loader ||
-            loader === 'vanilla' ||
-            loader === 'optifine' ||
-            (Array.isArray(p.loaders) && (loader === 'quilt' ? p.loaders.includes('quilt') || p.loaders.includes('fabric') : p.loaders.includes(loader)));
+            !effLoader ||
+            effLoader === 'vanilla' ||
+            effLoader === 'optifine' ||
+            (Array.isArray(p.loaders) && (effLoader === 'quilt' ? p.loaders.includes('quilt') || p.loaders.includes('fabric') : p.loaders.includes(effLoader)));
           directHit = {
             source: 'modrinth',
             project_id: p.id,
@@ -894,6 +1138,7 @@ ipcMain.handle('modrinth:search', async (_e, { query, projectType, mcVersion, lo
             title: p.title,
             description: p.description || '',
             categories: p.categories || [],
+            loaders: extractModrinthLoaders(p),
             downloads: p.downloads || 0,
             icon_url: p.icon_url || '',
             author: p.slug || 'Modrinth',
@@ -905,20 +1150,21 @@ ipcMain.handle('modrinth:search', async (_e, { query, projectType, mcVersion, lo
   }
 
   const effectiveSort = cleanQuery && sort === 'downloads' ? 'relevance' : (sort || 'downloads');
-  const loaderFacet = pType === 'mod' ? getLoaderFacetList(loader) : null;
+  const loaderFacet = pType === 'mod' ? getLoaderFacetList(effLoader) : null;
   const loaderSlugs = loaderFacet ? loaderFacet.map((f) => f.replace('categories:', '')) : null;
   const shouldScoreRank = Boolean(cleanQuery) && sort !== 'newest' && sort !== 'updated';
 
   // Modpack kendi izole sürümüyle yeni profil kurar; "Yalnızca Tam Uyumlular" açık değilse aktif profil sürümüyle kısıtlama
   const applyStrictVerFilter = pType !== 'modpack' || strictOnly;
   const strictFacets = [[`project_type:${pType}`]];
-  if (mcVersion && applyStrictVerFilter) strictFacets.push([`versions:${mcVersion}`]);
+  if (effMcVer && applyStrictVerFilter) strictFacets.push([`versions:${effMcVer}`]);
   if (loaderFacet) strictFacets.push(loaderFacet);
   if (category) strictFacets.push([`categories:${category}`]);
 
   // Kullanıcı arama metni yazdıysa: uyumlu sonuçlar + geniş relevance sonuçlarını paralel getir ve başlık/uyumluluğa göre sırala
   if (cleanQuery && !strictOnly && offset === 0) {
     const broadFacets = [[`project_type:${pType}`]];
+    if (category) broadFacets.push([`categories:${category}`]);
     const [strictRes, broadRes] = await Promise.all([
       fetchModrinthSearchRaw({
         query: cleanQuery,
@@ -950,18 +1196,18 @@ ipcMain.handle('modrinth:search', async (_e, { query, projectType, mcVersion, lo
     for (const h of strictHits) {
       if (seen.has(h.project_id)) continue;
       seen.add(h.project_id);
-      merged.push({ ...h, source: 'modrinth', compat: 'exact' });
+      merged.push({ ...h, source: 'modrinth', loaders: extractModrinthLoaders(h), compat: 'exact' });
     }
 
     let appendedOther = false;
     for (const h of broadHits) {
       if (seen.has(h.project_id)) continue;
       seen.add(h.project_id);
-      const hasVer = pType === 'modpack' || !mcVersion || (Array.isArray(h.versions) && h.versions.includes(mcVersion));
+      const hasVer = pType === 'modpack' || !effMcVer || (Array.isArray(h.versions) && h.versions.includes(effMcVer));
       const hasLoader = !loaderSlugs || (Array.isArray(h.categories) && loaderSlugs.some((ls) => h.categories.includes(ls)));
       const compat = exactIds.has(h.project_id) || (hasVer && hasLoader) ? 'exact' : 'other';
       if (compat === 'other') appendedOther = true;
-      merged.push({ ...h, source: 'modrinth', compat });
+      merged.push({ ...h, source: 'modrinth', loaders: extractModrinthLoaders(h), compat });
     }
 
     if (shouldScoreRank) {
@@ -983,14 +1229,15 @@ ipcMain.handle('modrinth:search', async (_e, { query, projectType, mcVersion, lo
     sort: effectiveSort
   });
   if (Array.isArray(result.hits)) {
-    result = { ...result, hits: result.hits.map((h) => ({ ...h, source: 'modrinth', compat: 'exact' })) };
+    result = { ...result, hits: result.hits.map((h) => ({ ...h, source: 'modrinth', loaders: extractModrinthLoaders(h), compat: 'exact' })) };
   }
 
   // 0 sonuçsa: aynı ana sürüm ailesi (1.21.4 -> 1.21.x) ile esnet
-  if ((!result.hits || result.hits.length === 0) && !offset && mcVersion && !strictOnly) {
-    const family = getMinorVersionFamily(mcVersion);
+  if ((!result.hits || result.hits.length === 0) && !offset && effMcVer && !strictOnly) {
+    const family = getMinorVersionFamily(effMcVer);
     const familyFacets = [[`project_type:${pType}`], family.map((v) => `versions:${v}`)];
     if (loaderFacet) familyFacets.push(loaderFacet);
+    if (category) familyFacets.push([`categories:${category}`]);
     const r2 = await fetchModrinthSearchRaw({
       query: cleanQuery,
       facets: familyFacets,
@@ -1001,7 +1248,7 @@ ipcMain.handle('modrinth:search', async (_e, { query, projectType, mcVersion, lo
     if (r2.hits && r2.hits.length > 0) {
       result = {
         ...r2,
-        hits: r2.hits.map((h) => ({ ...h, source: 'modrinth', compat: 'other' })),
+        hits: r2.hits.map((h) => ({ ...h, source: 'modrinth', loaders: extractModrinthLoaders(h), compat: 'other' })),
         relaxed: true
       };
     }
@@ -1370,6 +1617,7 @@ async function installModrinthProject({
   const meta = loadModMetaFile(instDir);
   meta[primaryFile.filename] = {
     projectId: ver.project_id,
+    source: 'modrinth',
     versionId: ver.id,
     versionNumber: ver.version_number,
     title: title || primaryFile.filename.replace(/\.(jar|zip)$/i, ''),
@@ -1379,6 +1627,9 @@ async function installModrinthProject({
     installedAt: Date.now()
   };
   saveModMetaFile(instDir, meta);
+  if ((projectType || 'mod') === 'mod') {
+    await enrichMetaWithCrossSourceIds(instDir, primaryFile.filename, destPath, meta[primaryFile.filename]);
+  }
 
   const installedList = [primaryFile.filename];
 
@@ -1491,7 +1742,7 @@ ipcMain.handle('modrinth:install', async (_e, { instanceId, projectId, title, ic
   }
 });
 
-// Kurulu modlar için tek tıkla güncelleme kontrolü (SHA1 hash ile Modrinth sorgusu)
+// Kurulu modlar için tek tıkla güncelleme kontrolü (Modrinth SHA-1 + CurseForge dosya denetimi)
 ipcMain.handle('modrinth:checkUpdates', async (_e, { instanceId }) => {
   const list = loadInstances();
   const instance = list.find((x) => x.id === instanceId);
@@ -1510,40 +1761,95 @@ ipcMain.handle('modrinth:checkUpdates', async (_e, { instanceId }) => {
     hashToFile[h] = f;
   }
 
-  const res = await fetch(`${MODRINTH_API}/version_files/update`, {
-    method: 'POST',
-    headers: {
-      'User-Agent': USER_AGENT,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      hashes: Object.keys(hashToFile),
-      algorithm: 'sha1',
-      loaders: [instance.loader === 'vanilla' ? 'fabric' : instance.loader],
-      game_versions: [instance.mcVersion]
-    })
-  });
-
-  if (!res.ok) return { ok: false, error: `Modrinth güncelleme kontrolü başarısız (HTTP ${res.status})` };
-  const data = await res.json();
   const meta = loadModMetaFile(instDir);
   const updates = [];
+  const checkedFiles = new Set();
 
-  for (const [oldHash, newVer] of Object.entries(data)) {
-    const oldFileName = hashToFile[oldHash];
-    const primary = newVer.files.find((f) => f.primary) || newVer.files[0];
-    if (primary && primary.hashes && primary.hashes.sha1 !== oldHash) {
-      updates.push({
-        oldFileName,
-        title: (meta[oldFileName] && meta[oldFileName].title) || oldFileName,
-        newVersionNumber: newVer.version_number,
-        newFileName: primary.filename,
-        downloadUrl: primary.url,
-        projectId: newVer.project_id,
-        versionId: newVer.id
-      });
+  // 1) Modrinth hash güncelleme sorgusu
+  try {
+    const res = await fetch(`${MODRINTH_API}/version_files/update`, {
+      method: 'POST',
+      headers: {
+        'User-Agent': USER_AGENT,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        hashes: Object.keys(hashToFile),
+        algorithm: 'sha1',
+        loaders: [instance.loader === 'vanilla' ? 'fabric' : instance.loader],
+        game_versions: [instance.mcVersion]
+      }),
+      signal: AbortSignal.timeout(15000)
+    });
+    if (res.ok) {
+      const data = await res.json();
+      for (const [oldHash, newVer] of Object.entries(data)) {
+        const oldFileName = hashToFile[oldHash];
+        const primary = newVer.files.find((f) => f.primary) || newVer.files[0];
+        if (oldFileName && primary && primary.hashes && primary.hashes.sha1 !== oldHash) {
+          checkedFiles.add(oldFileName);
+          updates.push({
+            source: 'modrinth',
+            oldFileName,
+            title: (meta[oldFileName] && meta[oldFileName].title) || oldFileName,
+            newVersionNumber: newVer.version_number,
+            newFileName: primary.filename,
+            downloadUrl: primary.url,
+            projectId: newVer.project_id,
+            versionId: newVer.id
+          });
+        }
+      }
+    }
+  } catch {}
+
+  // 2) CurseForge kaynaklı modları (6 eşzamanlı worker ile) denetle
+  const cfQueue = [];
+  for (const f of files) {
+    if (checkedFiles.has(f)) continue;
+    const info = meta[f] || {};
+    const pid = String(info.projectId || '');
+    if (info.source === 'curseforge' || pid.startsWith('cf:')) {
+      const cfId = pid.replace(/^cf:/, '').trim();
+      if (/^\d+$/.test(cfId)) cfQueue.push({ fileName: f, cfId, info });
     }
   }
+  if (cfQueue.length > 0) {
+    let cursor = 0;
+    const workers = Array.from({ length: Math.min(6, cfQueue.length) }, async () => {
+      while (cursor < cfQueue.length) {
+        const entry = cfQueue[cursor++];
+        try {
+          const { matchedFile, loaderMismatch } = await pickCurseForgeFile(
+            entry.cfId,
+            instance.mcVersion,
+            instance.loader,
+            'mod'
+          );
+          if (
+            matchedFile &&
+            !loaderMismatch &&
+            matchedFile.downloadUrl &&
+            String(matchedFile.id) !== String(entry.info.versionId || '') &&
+            path.basename(matchedFile.fileName) !== entry.fileName
+          ) {
+            updates.push({
+              source: 'curseforge',
+              oldFileName: entry.fileName,
+              title: entry.info.title || entry.fileName,
+              newVersionNumber: matchedFile.displayName || matchedFile.fileName,
+              newFileName: path.basename(matchedFile.fileName),
+              downloadUrl: matchedFile.downloadUrl,
+              projectId: `cf:${entry.cfId}`,
+              versionId: String(matchedFile.id)
+            });
+          }
+        } catch {}
+      }
+    });
+    await Promise.all(workers);
+  }
+
   return { ok: true, updates };
 });
 
@@ -1556,7 +1862,7 @@ ipcMain.handle('modrinth:applyUpdates', async (_e, { instanceId, updates }) => {
   for (const u of updates || []) {
     const oldPath = path.join(modsDir, u.oldFileName);
     const newPath = path.join(modsDir, u.newFileName);
-    await downloadFileTo(u.downloadUrl, newPath);
+    await downloadFileResilient([u.downloadUrl], newPath, { timeoutMs: 30000, retries: 3 });
     if (u.oldFileName !== u.newFileName && fs.existsSync(oldPath)) {
       fs.unlinkSync(oldPath);
     }
@@ -1564,15 +1870,17 @@ ipcMain.handle('modrinth:applyUpdates', async (_e, { instanceId, updates }) => {
     delete meta[u.oldFileName];
     meta[u.newFileName] = {
       ...prev,
+      source: u.source || prev.source || 'modrinth',
       projectId: u.projectId,
       versionId: u.versionId,
       versionNumber: u.newVersionNumber,
       title: u.title,
       installedAt: Date.now()
     };
+    saveModMetaFile(instDir, meta);
+    await enrichMetaWithCrossSourceIds(instDir, u.newFileName, newPath, meta[u.newFileName]);
     count++;
   }
-  saveModMetaFile(instDir, meta);
   return { ok: true, count };
 });
 
@@ -2800,7 +3108,7 @@ function findJavaExes(dir, depth, found) {
   }
 }
 
-ipcMain.handle('java:scan', async () => {
+async function scanAllJavaInstallations() {
   const found = new Set();
   const pf = process.env['ProgramFiles'] || 'C:\\Program Files';
   const pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
@@ -2830,7 +3138,9 @@ ipcMain.handle('java:scan', async () => {
   if (pathJava.major) list.unshift({ path: 'javaw', version: pathJava.version, major: pathJava.major, isPath: true });
   list.sort((a, b) => b.major - a.major);
   return list;
-});
+}
+
+ipcMain.handle('java:scan', async () => scanAllJavaInstallations());
 
 // ---------------- Otomatik Java indirme (Mojang resmi runtime) ----------------
 const JAVA_RUNTIME_URL =
@@ -3584,7 +3894,9 @@ ipcMain.handle('crash:analyzeInstance', (_e, { logsText } = {}) => {
 // ---------------- Oyunu başlat (İzole Profil + Mod Yükleyici + Microsoft Auth Desteği) ----------------
 ipcMain.handle('game:launch', async (_e, s) => {
   if (gameRunning) return { ok: false, error: 'Oyun zaten çalışıyor.' };
-  const mergedSettings = { ...loadSettings(), ...s };
+  const { launchJavaOverride, ...settingsPayload } = s || {};
+  const savedSettings = loadSettings();
+  const mergedSettings = { ...savedSettings, ...settingsPayload };
   saveSettings(mergedSettings);
 
   const instances = loadInstances();
@@ -3608,12 +3920,46 @@ ipcMain.handle('game:launch', async (_e, s) => {
     // 0) Hesap Doğrulaması (Microsoft Orijinal veya Offline)
     const authPayload = await getAuthorizationForLaunch(mergedSettings);
 
-    // 1) Java hazırla
-    let javaExe = mergedSettings.javaPath;
+    // 1) Java hazırla (Otomatik Java sürüm değişince dinamik çözülür, ayarlara sabitlenmez)
+    const vjson = await getVersionJson(mcVersion);
+    const reqMajor = (vjson.javaVersion && vjson.javaVersion.majorVersion) || 8;
+    const component = (vjson.javaVersion && vjson.javaVersion.component) || 'jre-legacy';
+    const isJavaCompatible = (major) => (reqMajor <= 21 ? major === reqMajor : major >= reqMajor);
+
+    let javaExe = '';
+    const instJava = activeInst && activeInst.javaPath ? String(activeInst.javaPath).trim() : '';
+    const manualJava = String(launchJavaOverride || mergedSettings.javaPath || '').trim();
+
+    if (instJava) {
+      const info = await javaVersion(instJava).catch(() => ({ major: 0 }));
+      if (info.major) {
+        javaExe = instJava;
+        send('game:log', { level: 'debug', msg: `[Lumora]: Profil özel Java kullanılıyor: Java ${info.major}` });
+      }
+    }
+    if (!javaExe && manualJava) {
+      const info = await javaVersion(manualJava).catch(() => ({ major: 0 }));
+      if (info.major && isJavaCompatible(info.major)) {
+        javaExe = manualJava;
+      } else {
+        send('game:log', {
+          level: 'debug',
+          msg: `[Lumora]: Seçili Java (Java ${info.major || '?'}) ${mcVersion} (Java ${reqMajor}) ile uyumsuz — otomatik olarak uyumlu Java ${reqMajor} seçiliyor.`
+        });
+      }
+    }
     if (!javaExe) {
-      const vjson = await getVersionJson(mcVersion);
-      const component = (vjson.javaVersion && vjson.javaVersion.component) || 'jre-legacy';
-      javaExe = await downloadJavaRuntime(component, mergedSettings.gameDir);
+      const scanned = await scanAllJavaInstallations();
+      const matched = scanned.find((j) => isJavaCompatible(j.major));
+      if (matched) {
+        javaExe = matched.path;
+        send('game:log', {
+          level: 'debug',
+          msg: `[Lumora]: Otomatik Java seçildi: Java ${matched.major} (${matched.path})`
+        });
+      } else {
+        javaExe = await downloadJavaRuntime(component, mergedSettings.gameDir);
+      }
     }
 
     // 2) Önce ana (Vanilla) sürümün (.jar + .json) tam olduğundan emin ol
@@ -4983,6 +5329,38 @@ ipcMain.handle('curseforge:importFile', async () => {
 // ---------------- CurseForge Mağaza Arama & Tek Tıkla Kurulum ----------------
 const CURSEFORGE_API = 'https://api.curse.tools/v1/cf';
 
+const CF_CATEGORY_MAP = {
+  mod: {
+    optimization: 6814,
+    utility: 5191,
+    worldgen: 406,
+    magic: 419,
+    technology: 412,
+    adventure: 422,
+    decoration: 424
+  },
+  modpack: {
+    optimization: 4481,
+    utility: 5128,
+    worldgen: 4476,
+    magic: 4473,
+    technology: 4472,
+    adventure: 4475,
+    decoration: 4478
+  },
+  shader: {
+    optimization: 6555,
+    magic: 6554,
+    decoration: 6553
+  },
+  resourcepack: {
+    utility: 4465,
+    magic: 403,
+    adventure: 402,
+    decoration: 401
+  }
+};
+
 function cfClassForType(projectType) {
   if (projectType === 'modpack') return 4471;
   if (projectType === 'shader') return 6552;
@@ -4998,7 +5376,22 @@ function cfLoaderNum(loader) {
   return null;
 }
 
+function cfLoaderNameFromNum(num) {
+  if (num === 1) return 'forge';
+  if (num === 4) return 'fabric';
+  if (num === 5) return 'quilt';
+  if (num === 6) return 'neoforge';
+  return '';
+}
+
 function mapCfModToHit(m, compat = 'exact') {
+  const loaders = [];
+  if (Array.isArray(m.latestFilesIndexes)) {
+    for (const idx of m.latestFilesIndexes) {
+      const name = cfLoaderNameFromNum(idx && idx.modLoader);
+      if (name && !loaders.includes(name)) loaders.push(name);
+    }
+  }
   return {
     source: 'curseforge',
     project_id: `cf:${m.id}`,
@@ -5007,6 +5400,7 @@ function mapCfModToHit(m, compat = 'exact') {
     title: m.name || `Mod #${m.id}`,
     description: m.summary || '',
     categories: Array.isArray(m.categories) ? m.categories.map((c) => c && c.name).filter(Boolean).slice(0, 3) : [],
+    loaders,
     downloads: m.downloadCount || 0,
     icon_url: (m.logo && (m.logo.thumbnailUrl || m.logo.url)) || '',
     author: (Array.isArray(m.authors) && m.authors[0] && m.authors[0].name) || 'CurseForge',
@@ -5015,7 +5409,7 @@ function mapCfModToHit(m, compat = 'exact') {
   };
 }
 
-async function fetchCfSearchRaw({ classId, searchFilter = '', gameVersion = '', modLoaderType = null, sortField = 2, index = 0, pageSize = 36 }) {
+async function fetchCfSearchRaw({ classId, searchFilter = '', gameVersion = '', modLoaderType = null, categoryId = null, sortField = 2, index = 0, pageSize = 36 }) {
   const params = new URLSearchParams({
     gameId: '432',
     classId: String(classId),
@@ -5027,6 +5421,7 @@ async function fetchCfSearchRaw({ classId, searchFilter = '', gameVersion = '', 
   if (searchFilter) params.set('searchFilter', searchFilter);
   if (gameVersion) params.set('gameVersion', gameVersion);
   if (modLoaderType) params.set('modLoaderType', String(modLoaderType));
+  if (categoryId) params.set('categoryId', String(categoryId));
   const res = await fetch(`${CURSEFORGE_API}/mods/search?${params.toString()}`, {
     headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
     signal: AbortSignal.timeout(15000)
@@ -5035,21 +5430,26 @@ async function fetchCfSearchRaw({ classId, searchFilter = '', gameVersion = '', 
   return res.json();
 }
 
-ipcMain.handle('curseforge:search', async (_e, { query, projectType, mcVersion, loader, offset = 0, limit = 36, sort = 'downloads', strictOnly = false }) => {
+ipcMain.handle('curseforge:search', async (_e, { query, projectType, mcVersion, loader, category = '', offset = 0, limit = 36, sort = 'downloads', strictOnly = false }) => {
   const pType = projectType || 'mod';
   const classId = cfClassForType(pType);
+  const effMcVer = mcVersion && mcVersion !== 'all' ? mcVersion : '';
+  const effLoader = loader && loader !== 'all' ? loader : '';
   const cleanQuery = normalizeSearchQuery(query || '');
-  const cfLoader = pType === 'mod' ? cfLoaderNum(loader) : null;
+  const cfLoader = pType === 'mod' ? cfLoaderNum(effLoader) : null;
+  const catMap = CF_CATEGORY_MAP[pType] || {};
+  const categoryId = category && catMap[category] ? catMap[category] : null;
   const sortField = sort === 'downloads' ? 6 : sort === 'updated' ? 3 : sort === 'newest' ? 11 : 2;
-  const applyStrictVer = (pType !== 'modpack' && Boolean(mcVersion)) || (pType === 'modpack' && strictOnly && Boolean(mcVersion));
+  const applyStrictVer = (pType !== 'modpack' && Boolean(effMcVer)) || (pType === 'modpack' && strictOnly && Boolean(effMcVer));
 
   if (cleanQuery && !strictOnly && offset === 0) {
     const [strictRes, broadRes] = await Promise.all([
       fetchCfSearchRaw({
         classId,
         searchFilter: cleanQuery,
-        gameVersion: applyStrictVer ? mcVersion : '',
+        gameVersion: applyStrictVer ? effMcVer : '',
         modLoaderType: cfLoader,
+        categoryId,
         sortField,
         index: 0,
         pageSize: limit
@@ -5059,6 +5459,7 @@ ipcMain.handle('curseforge:search', async (_e, { query, projectType, mcVersion, 
         searchFilter: cleanQuery,
         gameVersion: '',
         modLoaderType: null,
+        categoryId,
         sortField: 2,
         index: 0,
         pageSize: limit
@@ -5079,9 +5480,12 @@ ipcMain.handle('curseforge:search', async (_e, { query, projectType, mcVersion, 
     for (const m of bData) {
       if (!m || seen.has(m.id)) continue;
       seen.add(m.id);
-      const isExact = pType === 'modpack';
+      const hit = mapCfModToHit(m, 'other');
+      const loaderOk = !effLoader || pType !== 'mod' || effLoader === 'vanilla' || effLoader === 'optifine' || hit.loaders.includes(effLoader) || (effLoader === 'quilt' && hit.loaders.includes('fabric'));
+      const isExact = pType === 'modpack' || (!effMcVer && loaderOk);
       if (!isExact) appendedOther = true;
-      merged.push(mapCfModToHit(m, isExact ? 'exact' : 'other'));
+      hit.compat = isExact ? 'exact' : 'other';
+      merged.push(hit);
     }
 
     if (sort !== 'newest' && sort !== 'updated') {
@@ -5097,8 +5501,9 @@ ipcMain.handle('curseforge:search', async (_e, { query, projectType, mcVersion, 
   const raw = await fetchCfSearchRaw({
     classId,
     searchFilter: cleanQuery,
-    gameVersion: applyStrictVer ? mcVersion : '',
+    gameVersion: applyStrictVer ? effMcVer : '',
     modLoaderType: cfLoader,
+    categoryId,
     sortField,
     index: offset,
     pageSize: limit
@@ -5140,11 +5545,21 @@ async function pickCurseForgeFile(cfId, mcVersion, loader, projectType) {
       }
     } catch {}
   }
-  if (!allFiles.length) return { matchedFile: null, compatType: 'other' };
+  if (!allFiles.length) return { matchedFile: null, compatType: 'other', loaderMismatch: false, supportedLoaders: [] };
 
+  const supportedLoaders = [];
+  for (const f of allFiles) {
+    const gvs = Array.isArray(f.gameVersions) ? f.gameVersions.map((x) => String(x).toLowerCase()) : [];
+    for (const l of KNOWN_MOD_LOADERS) {
+      if (gvs.includes(l) && !supportedLoaders.includes(l)) supportedLoaders.push(l);
+    }
+  }
+
+  const requiresStrictLoader =
+    projectType === 'mod' && loader && ['fabric', 'forge', 'neoforge', 'quilt'].includes(loader.toLowerCase());
   const matchVer = (f, ver) => Array.isArray(f.gameVersions) && f.gameVersions.includes(ver);
   const matchLoader = (f) => {
-    if (projectType !== 'mod' || !loader || loader === 'vanilla' || loader === 'optifine') return true;
+    if (!requiresStrictLoader) return true;
     const gvs = Array.isArray(f.gameVersions) ? f.gameVersions.map((x) => String(x).toLowerCase()) : [];
     const target = loader.toLowerCase();
     return gvs.includes(target) || (target === 'quilt' && gvs.includes('fabric'));
@@ -5161,8 +5576,17 @@ async function pickCurseForgeFile(cfId, mcVersion, loader, projectType) {
       }
     }
   }
-  if (!matched) matched = allFiles.find((f) => matchLoader(f)) || allFiles[0];
-  return { matchedFile: matched, compatType };
+  if (!matched) matched = allFiles.find((f) => matchLoader(f)) || null;
+
+  if (!matched && requiresStrictLoader) {
+    return {
+      matchedFile: null,
+      compatType: 'incompatible',
+      loaderMismatch: true,
+      supportedLoaders
+    };
+  }
+  return { matchedFile: matched, compatType, loaderMismatch: false, supportedLoaders };
 }
 
 ipcMain.handle('curseforge:projectDetails', async (_e, { modId, instanceId }) => {
@@ -5187,16 +5611,13 @@ ipcMain.handle('curseforge:projectDetails', async (_e, { modId, instanceId }) =>
     const projectType =
       m.classId === 4471 ? 'modpack' : m.classId === 6552 ? 'shader' : m.classId === 12 ? 'resourcepack' : 'mod';
 
-    const { matchedFile, compatType } = await pickCurseForgeFile(cfId, mcVersion, loader, projectType);
+    const { matchedFile, compatType, supportedLoaders } = await pickCurseForgeFile(cfId, mcVersion, loader, projectType);
 
-    const installedIds = new Set();
+    const instHealth = instDir ? buildInstalledModIndex(instDir, loader) : { projectIds: [], normalizedKeys: [] };
+    const installedIds = new Set(instHealth.projectIds);
+    const installedNormKeys = new Set(instHealth.normalizedKeys);
     const installedNames = new Set();
     if (instDir) {
-      const meta = loadModMetaFile(instDir);
-      for (const [fn, info] of Object.entries(meta)) {
-        if (info && info.projectId) installedIds.add(String(info.projectId));
-        installedNames.add(fn.toLowerCase());
-      }
       const subDir = path.join(instDir, folderForType(projectType));
       if (fs.existsSync(subDir)) {
         for (const fn of fs.readdirSync(subDir)) installedNames.add(fn.toLowerCase());
@@ -5255,7 +5676,7 @@ ipcMain.handle('curseforge:projectDetails', async (_e, { modId, instanceId }) =>
         downloads: m.downloadCount || 0,
         followers: m.thumbsUpCount || 0,
         categories: Array.isArray(m.categories) ? m.categories.map((c) => c && c.name).filter(Boolean) : [],
-        loaders: loader ? [loader] : [],
+        loaders: supportedLoaders && supportedLoaders.length ? supportedLoaders : (loader ? [loader] : []),
         gameVersions: Array.isArray(matchedFile && matchedFile.gameVersions) ? matchedFile.gameVersions : [],
         projectType,
         license: 'CurseForge',
@@ -5270,7 +5691,10 @@ ipcMain.handle('curseforge:projectDetails', async (_e, { modId, instanceId }) =>
         : null,
       compatType: projectType === 'modpack' ? 'exact' : compatType,
       isExactCompat: compatType === 'exact',
-      installed: installedIds.has(`cf:${m.id}`),
+      installed:
+        installedIds.has(`cf:${m.id}`) ||
+        installedNormKeys.has(normalizeModKey(m.slug)) ||
+        installedNormKeys.has(normalizeModKey(m.name)),
       dependencies
     };
   } catch (err) {
@@ -5278,44 +5702,142 @@ ipcMain.handle('curseforge:projectDetails', async (_e, { modId, instanceId }) =>
   }
 });
 
+async function installCurseForgeProject({
+  instance,
+  cfId,
+  title,
+  iconUrl,
+  projectType = 'mod',
+  websiteUrl = '',
+  visited = new Set()
+}) {
+  const cleanId = String(cfId || '').replace(/^cf:/, '').trim();
+  if (!cleanId || visited.has(cleanId)) return { files: [], manualDeps: [] };
+  visited.add(cleanId);
+
+  const { matchedFile, loaderMismatch, supportedLoaders } = await pickCurseForgeFile(
+    cleanId,
+    instance.mcVersion,
+    instance.loader,
+    projectType
+  );
+  if (loaderMismatch) {
+    const supTxt = supportedLoaders && supportedLoaders.length ? supportedLoaders.join(', ') : 'uyumlu sürüm yok';
+    const err = new Error(
+      `${title || 'Bu mod'} seçili profil yükleyicisi (${instance.loader}) ile uyumlu değil (Desteklenenler: ${supTxt}).`
+    );
+    err.loaderMismatch = true;
+    throw err;
+  }
+  if (!matchedFile) throw new Error('Bu içerik için uygun CurseForge dosyası bulunamadı.');
+
+  const dlUrl = matchedFile.downloadUrl;
+  if (!dlUrl) {
+    const manualUrl = websiteUrl || `https://www.curseforge.com/projects/${cleanId}/files/${matchedFile.id}`;
+    const err = new Error('Geliştirici 3. parti indirmeyi kapattığı için tarayıcıdan indirip sürükle-bırak ile kurabilirsiniz.');
+    err.manualUrl = manualUrl;
+    throw err;
+  }
+
+  const instDir = getInstanceDir(instance.id);
+  const fileName = path.basename(matchedFile.fileName);
+  const dest = path.join(instDir, folderForType(projectType), fileName);
+  await downloadFileResilient([dlUrl], dest, { timeoutMs: 30000, retries: 3 });
+
+  const meta = loadModMetaFile(instDir);
+  meta[fileName] = {
+    projectId: `cf:${cleanId}`,
+    cfProjectId: cleanId,
+    source: 'curseforge',
+    versionId: String(matchedFile.id),
+    versionNumber: matchedFile.displayName || fileName,
+    title: title || matchedFile.displayName || fileName,
+    iconUrl: iconUrl || null,
+    author: 'CurseForge',
+    projectType,
+    installedAt: Date.now()
+  };
+  saveModMetaFile(instDir, meta);
+  if (projectType === 'mod') {
+    await enrichMetaWithCrossSourceIds(instDir, fileName, dest, meta[fileName]);
+  }
+
+  const files = [fileName];
+  const manualDeps = [];
+
+  // Zorunlu CurseForge bağımlılıklarını (relationType === 3) otomatik çöz
+  if (projectType === 'mod' && Array.isArray(matchedFile.dependencies)) {
+    const existingIndex = buildInstalledModIndex(instDir, instance.loader);
+    const existingIds = new Set(existingIndex.projectIds);
+    const reqDeps = matchedFile.dependencies.filter((d) => d && d.relationType === 3 && d.modId).slice(0, 6);
+
+    for (const dep of reqDeps) {
+      const depId = String(dep.modId);
+      if (visited.has(depId) || existingIds.has(`cf:${depId}`)) continue;
+      try {
+        const dr = await fetch(`${CURSEFORGE_API}/mods/${depId}`, {
+          headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
+          signal: AbortSignal.timeout(10000)
+        });
+        if (!dr.ok) continue;
+        const dj = await dr.json();
+        const dm = dj && dj.data;
+        if (!dm) continue;
+        const depTitle = dm.name || `Mod #${depId}`;
+        const depUrl = (dm.links && dm.links.websiteUrl) || `https://www.curseforge.com/projects/${depId}`;
+        try {
+          const subRes = await installCurseForgeProject({
+            instance,
+            cfId: depId,
+            title: depTitle,
+            iconUrl: (dm.logo && (dm.logo.thumbnailUrl || dm.logo.url)) || null,
+            projectType: 'mod',
+            websiteUrl: depUrl,
+            visited
+          });
+          files.push(...subRes.files);
+          manualDeps.push(...subRes.manualDeps);
+        } catch (depErr) {
+          if (depErr && depErr.manualUrl) {
+            manualDeps.push({ title: depTitle, url: depErr.manualUrl });
+          }
+        }
+      } catch {}
+    }
+  }
+
+  return { files, manualDeps };
+}
+
 ipcMain.handle('curseforge:installMod', async (_e, { instanceId, modId, title, iconUrl, projectType, websiteUrl }) => {
   try {
     const cfId = String(modId || '').replace(/^cf:/, '').trim();
     const inst = loadInstances().find((x) => x.id === instanceId);
     if (!inst) return { ok: false, error: 'Profil bulunamadı.' };
 
-    const { matchedFile } = await pickCurseForgeFile(cfId, inst.mcVersion, inst.loader, projectType || 'mod');
-    if (!matchedFile) return { ok: false, error: 'Bu mod için uygun CurseForge dosyası bulunamadı.' };
-
-    const dlUrl = matchedFile.downloadUrl;
-    if (!dlUrl) {
+    const pType = projectType || 'mod';
+    if (pType === 'mod' && (inst.loader === 'vanilla' || inst.loader === 'optifine')) {
       return {
         ok: false,
-        manualUrl: websiteUrl || `https://www.curseforge.com/projects/${cfId}/files/${matchedFile.id}`,
-        error: 'Geliştirici 3. parti indirmeyi kapattığı için tarayıcıdan indirip sürükle-bırak ile kurabilirsiniz.'
+        error: `Seçili profil ${inst.loader === 'optifine' ? 'OptiFine (Bağımsız)' : 'Vanilla'}! Mod kurmak için Fabric, Quilt, Forge veya NeoForge profili seçin.`
       };
     }
 
-    const instDir = getInstanceDir(inst.id);
-    const dest = path.join(instDir, folderForType(projectType), path.basename(matchedFile.fileName));
-    await downloadFileResilient([dlUrl], dest, { timeoutMs: 30000, retries: 3 });
-
-    const meta = loadModMetaFile(instDir);
-    meta[path.basename(dest)] = {
-      projectId: `cf:${cfId}`,
-      source: 'curseforge',
-      versionId: String(matchedFile.id),
-      versionNumber: matchedFile.displayName || matchedFile.fileName,
-      title: title || matchedFile.displayName,
-      iconUrl: iconUrl || null,
-      author: 'CurseForge',
-      installedAt: Date.now()
-    };
-    saveModMetaFile(instDir, meta);
-
-    return { ok: true, files: [path.basename(dest)] };
+    const res = await installCurseForgeProject({
+      instance: inst,
+      cfId,
+      title,
+      iconUrl,
+      projectType: pType,
+      websiteUrl
+    });
+    return { ok: true, files: res.files, manualDeps: res.manualDeps };
   } catch (err) {
-    return { ok: false, error: err.message || String(err) };
+    return {
+      ok: false,
+      manualUrl: (err && err.manualUrl) || undefined,
+      error: err.message || String(err)
+    };
   }
 });
 

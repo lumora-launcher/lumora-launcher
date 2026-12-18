@@ -433,11 +433,11 @@ select.titlebar-lang-select option { background: #141724; color: var(--text); }
 .content::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.14); border-radius: 8px; }
 
 /* Sayfa geçiş ve kademeli (stagger) animasyonları */
-.page { display: none; }
+.page { display: none; max-width: 1440px; width: 100%; margin: 0 auto; }
 .page.active { display: block; animation: pageEnter .38s cubic-bezier(.22, 1, .36, 1); }
 #page-home.active {
   display: flex; flex-direction: column; justify-content: space-between;
-  min-height: 100%; gap: 12px;
+  min-height: 100%; gap: 14px; max-width: 1380px; margin: 0 auto;
 }
 @keyframes pageEnter {
   from { opacity: 0; transform: translateY(10px) scale(.992); }
@@ -454,8 +454,8 @@ select.titlebar-lang-select option { background: #141724; color: var(--text); }
 /* ---------- Ana Sayfa (Full-Bleed Oyun Sahnesi + Canlı 3B Karakter) ---------- */
 .home-stage {
   display: grid;
-  grid-template-columns: minmax(0, 1.38fr) minmax(250px, 0.82fr);
-  gap: 24px;
+  grid-template-columns: minmax(0, 1.25fr) minmax(260px, 0.78fr);
+  gap: clamp(20px, 2.4vw, 42px);
   align-items: center;
   flex: 1;
   min-height: 0;
@@ -1015,7 +1015,7 @@ input[type="range"]::-webkit-slider-thumb {
 .create-inst-actions { display: flex; justify-content: flex-end; }
 
 .instance-grid {
-  display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 18px;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; margin-bottom: 18px;
 }
 .inst-card {
   padding: 16px; border-radius: 16px; position: relative;
@@ -1138,7 +1138,7 @@ select.inst-ram-select:hover { border-color: var(--accent); }
 }
 
 .modrinth-results {
-  display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; padding-bottom: 20px;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 12px; padding-bottom: 20px;
 }
 .mr-card {
   padding: 14px; border-radius: 14px;
@@ -1201,7 +1201,9 @@ select.inst-ram-select:hover { border-color: var(--accent); }
 
 .online-dot.offline { background: var(--danger); box-shadow: 0 0 8px var(--danger); }
 
-.head-actions-row { display: flex; align-items: center; gap: 10px; }
+.head-actions-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.head-actions-row .ghost-btn,
+.play-btn.sm-btn { white-space: nowrap; flex-shrink: 0; }
 
 /* ---------- Sunucu Listesi ---------- */
 .srv-add-row { display: flex; gap: 12px; align-items: center; }
@@ -2307,4 +2309,92 @@ html[data-neon="off"] .character-pedestal {
 .source-tag.cf {
   color: #fbbf24;
   background: rgba(245, 158, 11, 0.14);
+}
+
+/* ---------- v2.2.0 Store Filtreler, Loader Rozetleri, Sağlık Şeridi & Tam Ekran Orantı ---------- */
+.store-filter-selects {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.compact-filter-select {
+  min-width: 142px;
+}
+.compact-filter-select select {
+  height: 30px;
+  padding: 0 26px 0 10px;
+  font-size: 12px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.mr-loader-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+.loader-badge-mini {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 99px;
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--muted);
+}
+.loader-badge-mini.fabric { color: #fde68a; background: rgba(245, 158, 11, 0.14); }
+.loader-badge-mini.forge { color: #93c5fd; background: rgba(59, 130, 246, 0.16); }
+.loader-badge-mini.neoforge { color: #fdba74; background: rgba(249, 115, 22, 0.16); }
+.loader-badge-mini.quilt { color: #d8b4fe; background: rgba(168, 85, 247, 0.16); }
+
+.mr-install-btn.incompatible {
+  background: rgba(255, 92, 122, 0.14);
+  color: #ff8fa3;
+  border: 1px solid rgba(255, 92, 122, 0.36);
+}
+.mr-install-btn.incompatible:hover {
+  filter: none;
+  background: rgba(255, 92, 122, 0.24);
+  transform: none;
+}
+
+.inst-health-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(245, 158, 11, 0.11);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+.inst-health-left {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.inst-health-left strong {
+  font-size: 13px;
+  color: #fbbf24;
+}
+.inst-health-left small {
+  font-size: 12px;
+  color: var(--muted);
+  word-break: break-word;
+}
+.java-btn-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+@media (min-width: 1440px) {
+  .content { padding: 20px 42px 24px; }
+  .hero-text h1 { font-size: clamp(34px, 3vw, 46px); }
+  .hero-stage, .home-stage { gap: 40px; }
+  .settings-grid { gap: 20px; }
 }

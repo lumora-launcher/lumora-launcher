@@ -52,7 +52,7 @@
       </div>
       <span class="brand-name">Lumora</span>
       <span class="beta-pill" id="betaChannelBadge" title="Beta Önizleme Kanalı — Normal sürümden bağımsız kurulur">🧪 BETA</span>
-      <span class="version-pill" id="appVersionBadge" title="Güncellemeleri kontrol et">v2.1.0-beta</span>
+      <span class="version-pill" id="appVersionBadge" title="Güncellemeleri kontrol et">v2.2.0-beta</span>
     </div>
 
     <nav class="sidebar main-nav">
@@ -391,6 +391,14 @@
                 <label for="editInstNameInput" id="lblEditInstName">Profil Adı</label>
                 <input id="editInstNameInput" maxlength="40" spellcheck="false" />
               </div>
+              <div class="field" style="width:230px;margin:0">
+                <label for="instJavaSelect" id="lblInstJavaSelect">Profil Java</label>
+                <div class="select-wrap">
+                  <select id="instJavaSelect">
+                    <option value="">Otomatik (Önerilen)</option>
+                  </select>
+                </div>
+              </div>
               <div class="rename-actions">
                 <button type="button" class="play-btn sm-btn" id="btnSaveInstMeta"><span class="play-label" id="lblSaveInstMeta">KAYDET</span></button>
                 <button type="button" class="ghost-btn" id="btnCancelInstMeta">İptal</button>
@@ -420,6 +428,14 @@
             <button class="sub-tab" data-ctype="worlds">🌍 Dünyalar & Yedekler</button>
             <button class="sub-tab" data-ctype="screenshots">📸 Ekran Görüntüleri</button>
             <button class="sub-tab" data-ctype="configs">⚙️ Config & Ayarlar</button>
+          </div>
+
+          <div class="inst-health-banner hidden" id="instHealthBanner">
+            <div class="inst-health-left">
+              <strong id="instHealthTitle">⚠️ Mod Sağlığı Uyarısı</strong>
+              <small id="instHealthItems"></small>
+            </div>
+            <button type="button" class="ghost-btn accent-border" id="btnFixInstHealth">🧹 Otomatik Temizle</button>
           </div>
 
           <div class="installed-list" id="installedContentList"></div>
@@ -488,6 +504,34 @@
           <div class="modrinth-filter-row">
             <span class="modrinth-filter-info" id="modrinthFilterBadge">Filtre: Minecraft 1.21.4 · Fabric</span>
             <div class="modrinth-filter-right">
+              <div class="store-filter-selects">
+                <div class="select-wrap compact-filter-select">
+                  <select id="storeLoaderFilter" title="Mod Yükleyici Filtresi">
+                    <option value="profile">Loader: Profil</option>
+                    <option value="all">Loader: Tümü</option>
+                    <option value="fabric">Fabric</option>
+                    <option value="forge">Forge</option>
+                    <option value="neoforge">NeoForge</option>
+                    <option value="quilt">Quilt</option>
+                  </select>
+                </div>
+                <div class="select-wrap compact-filter-select">
+                  <select id="storeVersionFilter" title="Minecraft Sürüm Filtresi">
+                    <option value="profile">Sürüm: Profil</option>
+                    <option value="all">Sürüm: Tümü</option>
+                    <option value="1.21.4">MC 1.21.4</option>
+                    <option value="1.21.1">MC 1.21.1</option>
+                    <option value="1.20.6">MC 1.20.6</option>
+                    <option value="1.20.4">MC 1.20.4</option>
+                    <option value="1.20.1">MC 1.20.1</option>
+                    <option value="1.19.4">MC 1.19.4</option>
+                    <option value="1.19.2">MC 1.19.2</option>
+                    <option value="1.18.2">MC 1.18.2</option>
+                    <option value="1.16.5">MC 1.16.5</option>
+                    <option value="1.12.2">MC 1.12.2</option>
+                  </select>
+                </div>
+              </div>
               <button type="button" class="chip active" id="btnModrinthStrictToggle">🌐 Tüm Sürümler Dahil</button>
               <span class="modrinth-count-info" id="modrinthCountBadge"></span>
             </div>
@@ -587,7 +631,10 @@
             <div class="select-wrap">
               <select id="javaSelect"></select>
             </div>
-            <button class="ghost-btn full" id="btnPickJava">Gözat... (javaw.exe seç)</button>
+            <div class="java-btn-row">
+              <button class="ghost-btn flex-1" id="btnPickJava">Gözat... (javaw.exe seç)</button>
+              <button class="ghost-btn accent-border hidden" id="btnResetJavaAuto">⚡ Otomatiğe Al</button>
+            </div>
             <small class="hint" id="javaSettingHint">Otomatik modda, seçtiğin sürümün istediği Java bilgisayarda yoksa launcher resmi Java'yı kendisi indirir.</small>
           </div>
 
@@ -862,7 +909,7 @@
                 <div>
                   <div class="update-ver-line">
                     <h3>Lumora Launcher</h3>
-                    <span class="badge" id="currentVerText">v2.1.0-beta</span>
+                    <span class="badge" id="currentVerText">v2.2.0-beta</span>
                     <span class="verified-pill" id="releaseChannelPill">✓ Resmi Sürüm</span>
                   </div>
                   <p class="sub-sm" id="updateStatusTitle">Güncellemeler resmi GitHub sunucusu üzerinden otomatik denetlenir.</p>

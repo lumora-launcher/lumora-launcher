@@ -2519,6 +2519,97 @@
     if (EXTRA_TRANSLATIONS[k]) Object.assign(EXTRA_TRANSLATIONS[k], obj);
   }
 
+  const V220_TRANSLATIONS = {
+    tr: {
+      store_loader_profile: 'Loader: Profil',
+      store_loader_all: 'Loader: Tümü',
+      store_ver_profile: 'Sürüm: Profil',
+      store_ver_all: 'Sürüm: Tümü',
+      btn_incompat_loader: 'Uyumsuz Loader',
+      inst_health_title: '⚠️ Mod Sağlığı Uyarısı',
+      inst_health_fix: '🧹 Otomatik Temizle',
+      java_reset_auto: '⚡ Otomatiğe Al',
+      lbl_inst_java: 'Profil Java',
+      inst_java_auto: 'Otomatik (Önerilen)'
+    },
+    en: {
+      store_loader_profile: 'Loader: Profile',
+      store_loader_all: 'Loader: All',
+      store_ver_profile: 'Version: Profile',
+      store_ver_all: 'Version: All',
+      btn_incompat_loader: 'Incompatible Loader',
+      inst_health_title: '⚠️ Mod Health Warning',
+      inst_health_fix: '🧹 Auto Clean',
+      java_reset_auto: '⚡ Reset to Auto',
+      lbl_inst_java: 'Profile Java',
+      inst_java_auto: 'Automatic (Recommended)'
+    },
+    de: {
+      store_loader_profile: 'Loader: Profil',
+      store_loader_all: 'Loader: Alle',
+      store_ver_profile: 'Version: Profil',
+      store_ver_all: 'Version: Alle',
+      btn_incompat_loader: 'Inkompatibler Loader',
+      inst_health_title: '⚠️ Mod-Zustandsprüfung',
+      inst_health_fix: '🧹 Bereinigen',
+      java_reset_auto: '⚡ Automatisch',
+      lbl_inst_java: 'Profil-Java',
+      inst_java_auto: 'Automatisch (Empfohlen)'
+    },
+    es: {
+      store_loader_profile: 'Loader: Perfil',
+      store_loader_all: 'Loader: Todos',
+      store_ver_profile: 'Versión: Perfil',
+      store_ver_all: 'Versión: Todas',
+      btn_incompat_loader: 'Loader incompatible',
+      inst_health_title: '⚠️ Alerta de mods',
+      inst_health_fix: '🧹 Limpiar auto',
+      java_reset_auto: '⚡ Modo automático',
+      lbl_inst_java: 'Java del perfil',
+      inst_java_auto: 'Automático (Recomendado)'
+    },
+    ru: {
+      store_loader_profile: 'Ядро: Профиль',
+      store_loader_all: 'Ядро: Все',
+      store_ver_profile: 'Версия: Профиль',
+      store_ver_all: 'Версия: Все',
+      btn_incompat_loader: 'Несовм. ядро',
+      inst_health_title: '⚠️ Проверка модов',
+      inst_health_fix: '🧹 Очистить',
+      java_reset_auto: '⚡ Автовыбор',
+      lbl_inst_java: 'Java профиля',
+      inst_java_auto: 'Автоматически'
+    },
+    fr: {
+      store_loader_profile: 'Loader : Profil',
+      store_loader_all: 'Loader : Tous',
+      store_ver_profile: 'Version : Profil',
+      store_ver_all: 'Version : Toutes',
+      btn_incompat_loader: 'Loader incompatible',
+      inst_health_title: '⚠️ Alerte mods',
+      inst_health_fix: '🧹 Nettoyer',
+      java_reset_auto: '⚡ Mode auto',
+      lbl_inst_java: 'Java du profil',
+      inst_java_auto: 'Automatique'
+    },
+    pt: {
+      store_loader_profile: 'Loader: Perfil',
+      store_loader_all: 'Loader: Todos',
+      store_ver_profile: 'Versão: Perfil',
+      store_ver_all: 'Versão: Todas',
+      btn_incompat_loader: 'Loader incompatível',
+      inst_health_title: '⚠️ Alerta de mods',
+      inst_health_fix: '🧹 Limpar',
+      java_reset_auto: '⚡ Automático',
+      lbl_inst_java: 'Java do perfil',
+      inst_java_auto: 'Automático'
+    }
+  };
+
+  for (const [k, obj] of Object.entries(V220_TRANSLATIONS)) {
+    if (EXTRA_TRANSLATIONS[k]) Object.assign(EXTRA_TRANSLATIONS[k], obj);
+  }
+
   for (const [k, obj] of Object.entries(EXTRA_TRANSLATIONS)) {
     if (TRANSLATIONS[k]) Object.assign(TRANSLATIONS[k], obj);
   }
@@ -2715,6 +2806,15 @@
     setText('#btnModrinthStrictToggle', d.mr_filter_all);
     setText('#storeSrcModrinth', d.store_src_mr);
     setText('#storeSrcCurseForge', d.store_src_cf);
+    setText('#storeLoaderFilter option[value="profile"]', d.store_loader_profile);
+    setText('#storeLoaderFilter option[value="all"]', d.store_loader_all);
+    setText('#storeVersionFilter option[value="profile"]', d.store_ver_profile);
+    setText('#storeVersionFilter option[value="all"]', d.store_ver_all);
+    setText('#instHealthTitle', d.inst_health_title);
+    setText('#btnFixInstHealth', d.inst_health_fix);
+    setText('#btnResetJavaAuto', d.java_reset_auto);
+    setText('#lblInstJavaSelect', d.lbl_inst_java);
+    setText('#instJavaSelect option[value=""]', d.inst_java_auto);
     setText('#modDetailDepsTitle', d.md_deps_title);
     setText('#btnModDetailOpenWeb', d.md_open_web);
 

@@ -21,6 +21,34 @@ let currentModrinthCategory = '';
 let currentModrinthOffset = 0;
 let currentModrinthTotal = 0;
 let installedProjectIds = new Set();
+let installedNormKeys = new Set();
+let cachedHealthIssues = { duplicates: [], wrongLoader: [] };
+
+function normalizeModKey(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
+    .replace(/\b(fabric|forge|neoforge|quilt|mod|api|library|lib|mc\d+\.\d+(\.\d+)?)\b/gi, ' ')
+    .replace(/[^a-z0-9]/g, '');
+}
+
+function isStoreItemInstalled(hit) {
+  if (!hit) return false;
+  if (hit.project_id && installedProjectIds.has(hit.project_id)) return true;
+  if (hit.cfId && installedProjectIds.has(`cf:${hit.cfId}`)) return true;
+  const kSlug = normalizeModKey(hit.slug);
+  const kTitle = normalizeModKey(hit.title);
+  return (kSlug && kSlug.length >= 3 && installedNormKeys.has(kSlug)) || (kTitle && kTitle.length >= 3 && installedNormKeys.has(kTitle));
+}
+
+function isLoaderMismatchForProfile(hit, inst) {
+  if (!inst || currentModrinthType !== 'mod') return false;
+  if (!['fabric', 'forge', 'neoforge', 'quilt'].includes(inst.loader)) return false;
+  const loaders = Array.isArray(hit && hit.loaders) ? hit.loaders : [];
+  if (!loaders.length) return false;
+  if (inst.loader === 'quilt') return !loaders.includes('quilt') && !loaders.includes('fabric');
+  return !loaders.includes(inst.loader);
+}
 
 const THEME_LABELS = {
   aurora: 'Aurora',
@@ -1149,6 +1177,7 @@ function renderInstanceCards() {
       <div class="inst-card-foot">
         <span>${inst.modsCount || 0} ${i18nT('lbl_mods_short')} · ${inst.shadersCount || 0} ${i18nT('lbl_shaders_short')} · ${playText}</span>
         <div class="inst-card-btns">
+          <button class="icon-btn" data-act="duplicate" title="${i18nT('btn_dup_inst')}">📋</button>
           <button class="icon-btn" data-act="folder" title="${i18nT('btn_open_folder')}">📁</button>
           <button class="icon-btn danger" data-act="delete" title="✕">🗑</button>
         </div>
@@ -1156,12 +1185,18 @@ function renderInstanceCards() {
     `;
     card.querySelector('h4').textContent = inst.name;
 
-    card.onclick = (ev) => {
+    card.onclick = async (ev) => {
       const btn = ev.target.closest('button[data-act]');
       if (btn) {
         ev.stopPropagation();
         if (btn.dataset.act === 'folder') {
           window.api.openInstanceFolder(inst.id);
+        } else if (btn.dataset.act === 'duplicate') {
+          const res = await window.api.duplicateInstance(inst.id);
+          if (!res.ok) return toast(res.error || 'Profil çoğaltılamadı', true);
+          activeInstanceId = res.instance.id;
+          toast(`"${res.instance.name}" profili oluşturuldu! ✓`);
+          await refreshInstances();
         } else if (btn.dataset.act === 'delete') {
           deleteInstancePrompt(inst);
         }
@@ -1184,9 +1219,72 @@ async function deleteInstancePrompt(inst) {
   await refreshInstances();
 }
 
+async function refreshInstanceHealthUI(inst) {
+  if (!inst || !window.api.scanInstanceHealth) return;
+  try {
+    const res = await window.api.scanInstanceHealth(inst.id);
+    if (!res || !res.ok) return;
+    installedProjectIds = new Set(res.projectIds || []);
+    installedNormKeys = new Set(res.normalizedKeys || []);
+    cachedHealthIssues = {
+      duplicates: res.duplicates || [],
+      wrongLoader: res.wrongLoader || []
+    };
+
+    const banner = $('instHealthBanner');
+    const itemsEl = $('instHealthItems');
+    if (!banner || !itemsEl) return;
+
+    const msgs = [];
+    if (cachedHealthIssues.wrongLoader.length) {
+      msgs.push(
+        `${cachedHealthIssues.wrongLoader.length} uyumsuz loader modu: ${cachedHealthIssues.wrongLoader
+          .slice(0, 3)
+          .map((x) => x.fileName)
+          .join(', ')}`
+      );
+    }
+    if (cachedHealthIssues.duplicates.length) {
+      msgs.push(
+        `${cachedHealthIssues.duplicates.length} çift mod dosyası: ${cachedHealthIssues.duplicates
+          .slice(0, 3)
+          .map((x) => x.fileName)
+          .join(', ')}`
+      );
+    }
+    if (msgs.length > 0 && currentContentTab === 'mod') {
+      itemsEl.textContent = msgs.join(' · ');
+      banner.classList.remove('hidden');
+    } else {
+      banner.classList.add('hidden');
+    }
+  } catch {}
+}
+
+if ($('btnFixInstHealth')) {
+  $('btnFixInstHealth').onclick = async () => {
+    const inst = getActiveInstance();
+    if (!inst) return;
+    const toRemove = [
+      ...(cachedHealthIssues.duplicates || []).map((x) => x.fileName),
+      ...(cachedHealthIssues.wrongLoader || []).map((x) => x.fileName)
+    ];
+    if (!toRemove.length) return;
+    let removed = 0;
+    for (const fileName of new Set(toRemove)) {
+      await window.api.deleteInstanceContent({ instanceId: inst.id, type: 'mod', fileName });
+      removed++;
+    }
+    toast(`${removed} sorunlu/çift mod temizlendi! ✓`);
+    await refreshInstances();
+  };
+}
+
 async function renderActiveInstanceDetails() {
   const inst = getActiveInstance();
   if (!inst) return;
+
+  await refreshInstanceHealthUI(inst);
 
   $('detailInstName').textContent = `${getInstIcon(inst)} ${inst.name} — ${i18nT('lbl_detail_installed')}`;
   $('detailInstBadge').textContent = `${LOADER_LABELS[inst.loader]} ${inst.mcVersion}`;
@@ -1235,9 +1333,11 @@ async function renderActiveInstanceDetails() {
     type: currentContentTab
   });
 
-  // Modrinth mağazasında "Kurulu" butonlarını işaretlemek için kaydet
   if (currentContentTab === 'mod') {
-    installedProjectIds = new Set(items.map((x) => x.projectId).filter(Boolean));
+    for (const x of items) {
+      if (x.projectId) installedProjectIds.add(x.projectId);
+      if (x.modrinthProjectId) installedProjectIds.add(x.modrinthProjectId);
+    }
   }
 
   if (!items.length) {
@@ -1451,6 +1551,25 @@ document.querySelectorAll('#editInstIconGroup .chip').forEach((chip) => {
   };
 });
 
+function populateInstJavaSelect(inst) {
+  const sel = $('instJavaSelect');
+  if (!sel) return;
+  sel.innerHTML = `<option value="">${i18nT('inst_java_auto')}</option>`;
+  for (const j of javaList) {
+    const o = document.createElement('option');
+    o.value = j.path;
+    o.textContent = `Java ${j.major} (${j.version})`;
+    sel.appendChild(o);
+  }
+  if (inst && inst.javaPath && !javaList.some((j) => j.path === inst.javaPath)) {
+    const o = document.createElement('option');
+    o.value = inst.javaPath;
+    o.textContent = inst.javaPath;
+    sel.appendChild(o);
+  }
+  sel.value = (inst && inst.javaPath) || '';
+}
+
 $('btnRenameInstance').onclick = () => {
   const inst = getActiveInstance();
   if (!inst) return;
@@ -1463,6 +1582,7 @@ $('btnRenameInstance').onclick = () => {
     document.querySelectorAll('#editInstIconGroup .chip').forEach((c) => {
       c.classList.toggle('active', c.dataset.icon === editingInstIcon);
     });
+    populateInstJavaSelect(inst);
     $('editInstNameInput').focus();
   }
 };
@@ -1476,7 +1596,8 @@ $('btnSaveInstMeta').onclick = async () => {
   if (!inst) return;
   const newName = $('editInstNameInput').value.trim().slice(0, 40);
   if (!newName) return toast(i18nT('inst_need_name'), true);
-  await window.api.updateInstance({ id: inst.id, name: newName, icon: editingInstIcon });
+  const instJavaPath = $('instJavaSelect') ? $('instJavaSelect').value : inst.javaPath || '';
+  await window.api.updateInstance({ id: inst.id, name: newName, icon: editingInstIcon, javaPath: instJavaPath });
   $('renameInstanceBox').classList.add('hidden');
   toast(i18nT('inst_updated'));
   await refreshInstances();
@@ -1834,10 +1955,27 @@ function hideModpackProgressBanner() {
   if (wrap) wrap.classList.add('hidden');
 }
 
+function getStoreFilterValues(inst) {
+  const loaderSel = $('storeLoaderFilter');
+  const verSel = $('storeVersionFilter');
+  const lVal = loaderSel ? loaderSel.value : 'profile';
+  const vVal = verSel ? verSel.value : 'profile';
+  return {
+    loader: lVal === 'profile' ? (inst ? inst.loader : '') : lVal,
+    mcVersion: vVal === 'profile' ? (inst ? inst.mcVersion : '') : vVal,
+    loaderMode: lVal,
+    versionMode: vVal
+  };
+}
+
 function updateModrinthFilterBadge() {
   const inst = getActiveInstance();
   if (!inst) return;
+  const f = getStoreFilterValues(inst);
   const srcLabel = currentStoreSource === 'curseforge' ? 'CurseForge' : 'Modrinth';
+  const loaderTxt =
+    f.loader === 'all' ? i18nT('store_loader_all') : LOADER_LABELS[f.loader] || f.loader || 'Vanilla';
+  const verTxt = f.mcVersion === 'all' ? i18nT('store_ver_all') : `MC ${f.mcVersion}`;
   const typeLabel =
     currentModrinthType === 'modpack'
       ? i18nT('mr_tab_modpack')
@@ -1845,12 +1983,25 @@ function updateModrinthFilterBadge() {
       ? i18nT('mr_tab_shader')
       : currentModrinthType === 'resourcepack'
       ? i18nT('mr_tab_rp')
-      : `Mod (${LOADER_LABELS[inst.loader]})`;
+      : `Mod (${loaderTxt})`;
   const scope =
-    currentModrinthType === 'modpack' && !modrinthStrictOnly
+    currentModrinthType === 'modpack' && !modrinthStrictOnly && f.versionMode === 'profile'
       ? `${srcLabel} · ${typeLabel}`
-      : `${srcLabel} · ${inst.name} · MC ${inst.mcVersion} · ${typeLabel}`;
+      : `${srcLabel} · ${verTxt} · ${typeLabel}`;
   $('modrinthFilterBadge').textContent = scope;
+}
+
+if ($('storeLoaderFilter')) {
+  $('storeLoaderFilter').onchange = () => {
+    updateModrinthFilterBadge();
+    runModrinthSearch(false);
+  };
+}
+if ($('storeVersionFilter')) {
+  $('storeVersionFilter').onchange = () => {
+    updateModrinthFilterBadge();
+    runModrinthSearch(false);
+  };
 }
 
 document.querySelectorAll('#storeSourceTabs .sub-tab').forEach((tab) => {
@@ -1858,8 +2009,6 @@ document.querySelectorAll('#storeSourceTabs .sub-tab').forEach((tab) => {
     document.querySelectorAll('#storeSourceTabs .sub-tab').forEach((t) => t.classList.remove('active'));
     tab.classList.add('active');
     currentStoreSource = tab.dataset.source === 'curseforge' ? 'curseforge' : 'modrinth';
-    const catChips = $('modrinthCategoryChips');
-    if (catChips) catChips.classList.toggle('hidden', currentStoreSource === 'curseforge');
     updateModrinthFilterBadge();
     runModrinthSearch(false);
   };
@@ -1980,9 +2129,17 @@ async function executeStoreInstall(hit, pType, onBusyChange) {
   }
 
   installedProjectIds.add(hit.project_id);
+  const kTitle = normalizeModKey(hit.title);
+  if (kTitle && kTitle.length >= 3) installedNormKeys.add(kTitle);
+  const kSlug = normalizeModKey(hit.slug);
+  if (kSlug && kSlug.length >= 3) installedNormKeys.add(kSlug);
+
   onBusyChange(false, i18nT('btn_just_installed'), true);
-  const extra = res.files && res.files.length > 1 ? ` (+${res.files.length - 1})` : '';
+  const extra = res.files && res.files.length > 1 ? ` (+${res.files.length - 1} bağımlılık)` : '';
   toast(`${hit.title} ✓${extra}`);
+  if (res.manualDeps && res.manualDeps.length) {
+    toast(`Bazı bağımlılıklar tarayıcıdan indirilmeli: ${res.manualDeps.map((d) => d.title).join(', ')}`, true);
+  }
   await refreshInstances();
   return true;
 }
@@ -1990,13 +2147,35 @@ async function executeStoreInstall(hit, pType, onBusyChange) {
 function createModrinthCard(hit) {
   const card = document.createElement('div');
   card.className = 'mr-card';
-  const isInstalled = installedProjectIds.has(hit.project_id);
+  const inst = getActiveInstance();
+  const isInstalled = isStoreItemInstalled(hit);
   const isCf = (hit.source || currentStoreSource) === 'curseforge';
+  const loaderMismatch = !isInstalled && isLoaderMismatchForProfile(hit, inst);
   const compatPill =
     hit.compat === 'other'
       ? `<span class="mr-compat-pill other">${i18nT('mr_compat_other')}</span>`
       : '';
   const srcPill = isCf ? `<span class="source-tag cf">CF</span>` : '';
+  const loaderPills =
+    currentModrinthType === 'mod' && Array.isArray(hit.loaders) && hit.loaders.length
+      ? `<span class="mr-loader-pills">${hit.loaders
+          .slice(0, 3)
+          .map((l) => `<span class="loader-badge-mini ${l}">${LOADER_LABELS[l] || l}</span>`)
+          .join('')}</span>`
+      : '';
+
+  const btnCls = isInstalled
+    ? 'mr-install-btn installed'
+    : loaderMismatch
+    ? 'mr-install-btn incompatible'
+    : 'mr-install-btn';
+  const btnTxt = isInstalled
+    ? i18nT('btn_installed')
+    : loaderMismatch
+    ? i18nT('btn_incompat_loader')
+    : currentModrinthType === 'modpack'
+    ? i18nT('btn_install_pack')
+    : i18nT('btn_install');
 
   card.innerHTML = `
     <img class="mr-icon" src="${hit.icon_url || 'https://cdn.modrinth.com/placeholder.svg'}" alt="" />
@@ -2006,13 +2185,13 @@ function createModrinthCard(hit) {
           <div class="mr-title"></div>
           <div class="mr-author"></div>
         </div>
-        <button class="mr-install-btn${isInstalled ? ' installed' : ''}" data-pid="${hit.project_id}">
-          ${isInstalled ? i18nT('btn_installed') : i18nT('btn_install')}
+        <button class="${btnCls}" data-pid="${hit.project_id}">
+          ${btnTxt}
         </button>
       </div>
       <p class="mr-desc"></p>
       <div class="mr-foot">
-        <span>⬇ ${fmtNum(hit.downloads)} ${i18nT('lbl_downloads')}</span>
+        <span>⬇ ${fmtNum(hit.downloads)} ${i18nT('lbl_downloads')}${loaderPills}</span>
         <span>${(hit.categories || []).slice(0, 3).join(' · ')}${compatPill}${srcPill}</span>
       </div>
     </div>
@@ -2022,11 +2201,13 @@ function createModrinthCard(hit) {
   card.querySelector('.mr-desc').textContent = hit.description || '';
 
   const btn = card.querySelector('.mr-install-btn');
-  if (currentModrinthType === 'modpack') {
-    btn.textContent = i18nT('btn_install_pack');
-  }
   btn.onclick = async (ev) => {
     ev.stopPropagation();
+    if (loaderMismatch) {
+      const curLoader = LOADER_LABELS[inst.loader] || inst.loader;
+      const sup = (hit.loaders || []).map((l) => LOADER_LABELS[l] || l).join(', ');
+      return toast(`${hit.title} yalnızca [${sup}] destekliyor — aktif profilin (${curLoader}) ile uyumsuz!`, true);
+    }
     await executeStoreInstall(hit, currentModrinthType, (busy, label, markDone) => {
       btn.disabled = busy;
       btn.textContent = label;
@@ -2076,7 +2257,7 @@ async function openModDetailModal(hit) {
         ? i18nT('btn_install_pack')
         : i18nT('btn_install'));
   };
-  setMainBtnState(installedProjectIds.has(hit.project_id), false);
+  setMainBtnState(isStoreItemInstalled(hit), false);
 
   modal.classList.remove('hidden');
 
@@ -2108,6 +2289,9 @@ async function openModDetailModal(hit) {
   } else if (res.compatType === 'family') {
     compatBadge.textContent = i18nT('md_compat_family');
     compatBadge.className = 'badge warn-badge';
+  } else if (res.compatType === 'incompatible') {
+    compatBadge.textContent = i18nT('btn_incompat_loader');
+    compatBadge.className = 'badge warn-badge';
   } else {
     compatBadge.textContent = i18nT('mr_compat_other');
     compatBadge.className = 'badge warn-badge';
@@ -2127,7 +2311,7 @@ async function openModDetailModal(hit) {
     .trim();
   $('modDetailBody').textContent = cleanBody.slice(0, 3500) || p.description || '';
 
-  setMainBtnState(res.installed || installedProjectIds.has(p.id), false);
+  setMainBtnState(res.installed || isStoreItemInstalled(hit) || installedProjectIds.has(p.id), false);
 
   mainInstallBtn.onclick = async () => {
     const detailHit = {
@@ -2216,9 +2400,12 @@ if ($('modDetailModal')) {
   });
 }
 
+let modrinthSearchSeq = 0;
+
 async function runModrinthSearch(append = false) {
   const inst = getActiveInstance();
   if (!inst) return;
+  const mySeq = ++modrinthSearchSeq;
 
   const box = $('modrinthResults');
   const loadMoreBtn = $('btnModrinthLoadMore');
@@ -2227,7 +2414,7 @@ async function runModrinthSearch(append = false) {
   if (!append) {
     currentModrinthOffset = 0;
     lastModrinthHits = [];
-    box.innerHTML = `<div class="empty-state" style="grid-column:span 2">${i18nT('mr_scanning')}</div>`;
+    box.innerHTML = `<div class="empty-state" style="grid-column:1 / -1">${i18nT('mr_scanning')}</div>`;
     loadMoreBtn.classList.add('hidden');
   } else {
     loadMoreBtn.disabled = true;
@@ -2235,11 +2422,12 @@ async function runModrinthSearch(append = false) {
   }
 
   try {
+    const f = getStoreFilterValues(inst);
     const payload = {
       query: $('modrinthSearchInput').value.trim(),
       projectType: currentModrinthType,
-      mcVersion: inst.mcVersion,
-      loader: inst.loader,
+      mcVersion: f.mcVersion,
+      loader: f.loader,
       category: currentModrinthCategory,
       offset: currentModrinthOffset,
       limit: currentStoreSource === 'curseforge' ? 36 : 48,
@@ -2251,13 +2439,14 @@ async function runModrinthSearch(append = false) {
         ? await window.api.curseforgeSearch(payload)
         : await window.api.modrinthSearch(payload);
 
+    if (mySeq !== modrinthSearchSeq) return;
     if (!append) box.innerHTML = '';
     const hits = data.hits || [];
     currentModrinthTotal = data.total_hits || hits.length;
     lastModrinthHits = append ? lastModrinthHits.concat(hits) : hits;
 
     if (!append && hits.length === 0) {
-      box.innerHTML = `<div class="empty-state" style="grid-column:span 2">${i18nFmt('mr_no_results', { ver: inst.mcVersion })}</div>`;
+      box.innerHTML = `<div class="empty-state" style="grid-column:1 / -1">${i18nFmt('mr_no_results', { ver: f.mcVersion === 'all' ? 'Minecraft' : f.mcVersion })}</div>`;
       countBadge.textContent = i18nT('mr_zero');
       return;
     }
@@ -2286,7 +2475,7 @@ async function runModrinthSearch(append = false) {
     }
   } catch (err) {
     if (!append) {
-      box.innerHTML = `<div class="empty-state" style="grid-column:span 2">Modrinth: ${err.message}</div>`;
+      box.innerHTML = `<div class="empty-state" style="grid-column:1 / -1">Store: ${err.message}</div>`;
     } else {
       toast(err.message, true);
     }
@@ -2346,13 +2535,23 @@ function bestJavaFor(major) {
 
 function checkJavaCompat() {
   const hint = $('javaHint');
+  const resetBtn = $('btnResetJavaAuto');
+  if (resetBtn) resetBtn.classList.toggle('hidden', !settings.javaPath);
   const inst = getActiveInstance();
   if (!requiredJava || !inst) {
     hint.innerHTML = '&nbsp;';
     return;
   }
-  let java = selectedJava();
-  if (!settings.javaPath) java = bestJavaFor(requiredJava);
+
+  const instCustomPath = inst.javaPath || '';
+  const manualPath = instCustomPath || settings.javaPath || '';
+  let java = manualPath ? javaList.find((j) => j.path === manualPath) || null : bestJavaFor(requiredJava);
+  let autoFallback = false;
+
+  if (manualPath && !instCustomPath && java && (requiredJava <= 21 ? java.major !== requiredJava : java.major < requiredJava)) {
+    java = bestJavaFor(requiredJava);
+    autoFallback = true;
+  }
 
   const loaderTxt = `${LOADER_LABELS[inst.loader]} ${inst.mcVersion}`;
   const baseStatusTxt = inst.baseInstalled ? i18nT('java_base_ready') : i18nT('java_base_auto');
@@ -2363,10 +2562,20 @@ function checkJavaCompat() {
     hint.textContent = `${loaderTxt} · ${i18nFmt('java_mismatch', { req: requiredJava, cur: java.major })}`;
     hint.className = 'hint error';
   } else {
-    hint.textContent = `${loaderTxt} · ${baseStatusTxt} · Java ${java.major}${settings.javaPath ? '' : i18nT('java_oto')} ✓`;
+    const suffix = instCustomPath ? ' (Profil)' : !settings.javaPath || autoFallback ? i18nT('java_oto') : '';
+    hint.textContent = `${loaderTxt} · ${baseStatusTxt} · Java ${java.major}${suffix} ✓`;
     hint.className = inst.baseInstalled ? 'hint ok' : 'hint warn';
   }
   updateStats();
+}
+
+if ($('btnResetJavaAuto')) {
+  $('btnResetJavaAuto').onclick = () => {
+    persist({ javaPath: '' });
+    renderJavaSelect();
+    checkJavaCompat();
+    toast('Java seçimi Otomatik moda alındı ✓');
+  };
 }
 
 // ---------------- Java ----------------
@@ -3588,11 +3797,9 @@ async function launchWithQuickPlay({ server = null, world = null, skipDoctor = f
   }
 
   navigateTo('home');
-  let javaPath = settings.javaPath;
-  if (!javaPath && requiredJava) {
-    const best = bestJavaFor(requiredJava);
-    javaPath = best ? best.path : '';
-  }
+  const instCustomJava = inst.javaPath || '';
+  const best = !settings.javaPath && requiredJava ? bestJavaFor(requiredJava) : null;
+  const launchJavaOverride = instCustomJava || (!settings.javaPath && best ? best.path : '');
 
   const targetDesc = server ? ` -> Sunucu: ${server}` : world ? ` -> Dünya: ${world}` : '';
   log(
@@ -3603,7 +3810,8 @@ async function launchWithQuickPlay({ server = null, world = null, skipDoctor = f
     ...settings,
     activeInstanceId: inst.id,
     version: inst.mcVersion,
-    javaPath,
+    javaPath: settings.javaPath || '',
+    launchJavaOverride,
     quickPlayServer: server,
     quickPlayWorld: world
   });

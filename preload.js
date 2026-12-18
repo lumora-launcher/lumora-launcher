@@ -54,6 +54,7 @@ contextBridge.exposeInMainWorld('api', {
   listInstanceContent: (opts) => ipcRenderer.invoke('instance:content:list', opts),
   toggleInstanceContent: (opts) => ipcRenderer.invoke('instance:content:toggle', opts),
   deleteInstanceContent: (opts) => ipcRenderer.invoke('instance:content:delete', opts),
+  scanInstanceHealth: (instanceId) => ipcRenderer.invoke('instance:healthScan', { instanceId }),
 
   // Modpack (.mrpack) İçe / Dışa Aktarma
   importMrpackFile: () => ipcRenderer.invoke('mrpack:importFile'),
