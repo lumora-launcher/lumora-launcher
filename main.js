@@ -72,6 +72,7 @@ function defaultSettings() {
     theme: 'aurora',
     layoutStyle: 'modern',
     animationsEnabled: true,
+    animationStyle: 'balanced',
     splashEnabled: true,
     neonEffectsEnabled: false,
     snowEnabled: true,
@@ -737,11 +738,13 @@ function inspectInstalledModJar(fullPath) {
 async function enrichMetaWithCrossSourceIds(instDir, fileName, destPath, metaEntry) {
   try {
     if (!fs.existsSync(destPath) || !metaEntry) return metaEntry;
-    const inspected = inspectInstalledModJar(destPath);
-    if (inspected.modIds.length) metaEntry.modIds = inspected.modIds;
-    if (inspected.detectedLoaders.length) metaEntry.detectedLoaders = inspected.detectedLoaders;
+    if (/\.jar$/i.test(destPath)) {
+      const inspected = inspectInstalledModJar(destPath);
+      if (inspected.modIds.length) metaEntry.modIds = inspected.modIds;
+      if (inspected.detectedLoaders.length) metaEntry.detectedLoaders = inspected.detectedLoaders;
+    }
 
-    if (metaEntry.source === 'curseforge' && !metaEntry.modrinthProjectId) {
+    if (metaEntry.source === 'curseforge' && !metaEntry.modrinthProjectId && /\.(jar|zip)$/i.test(destPath)) {
       try {
         const sha1 = sha1File(destPath);
         const r = await fetch(`${MODRINTH_API}/version_files`, {
@@ -774,103 +777,137 @@ function buildInstalledModIndex(instDir, instanceLoader = '') {
   const duplicates = [];
   const wrongLoader = [];
 
-  if (!fs.existsSync(modsDir)) {
-    return { projectIds: [], normalizedKeys: [], duplicates, wrongLoader };
-  }
-
-  const entries = fs.readdirSync(modsDir, { withFileTypes: true }).filter((e) => e.isFile());
-  const byModId = new Map();
-  const byProjectId = new Map();
-  const jarRecords = [];
-
-  for (const e of entries) {
-    const enabled = !e.name.endsWith('.disabled');
-    const baseName = enabled ? e.name : e.name.slice(0, -'.disabled'.length);
-    if (!/\.(jar|zip)$/i.test(baseName)) continue;
-
-    const fullPath = path.join(modsDir, e.name);
-    const stat = fs.statSync(fullPath);
-    const info = meta[baseName] || {};
-
+  const registerPackMetaAndKeys = (baseName, info) => {
     if (info.projectId) projectIds.add(String(info.projectId));
     if (info.modrinthProjectId) projectIds.add(String(info.modrinthProjectId));
     if (info.cfProjectId) projectIds.add(String(info.cfProjectId));
 
-    const inspected = /\.jar$/i.test(baseName)
-      ? inspectInstalledModJar(fullPath)
-      : { modIds: info.modIds || [], displayName: info.title || '', detectedLoaders: info.detectedLoaders || [] };
-
-    const candidates = [
-      info.title,
-      info.slug,
-      inspected.displayName,
-      ...(inspected.modIds || []),
-      baseName.replace(/\.jar$/i, '').replace(/[-_+]\d.*$/, '')
-    ];
-    for (const c of candidates) {
+    const cleanFile = String(baseName || '')
+      .replace(/\.(zip|jar)$/i, '')
+      .replace(/[-_+ ]?r?\d[\d.a-zA-Z_-]*$/, '')
+      .replace(/[-_+ ]?v\d[\d.a-zA-Z_-]*$/i, '');
+    for (const c of [info.title, info.slug, cleanFile]) {
       const k = normalizeModKey(c);
       if (k && k.length >= 3) normalizedKeys.add(k);
     }
+  };
 
-    if (enabled && /\.jar$/i.test(baseName)) {
-      jarRecords.push({
-        fileName: e.name,
-        mtimeMs: stat.mtimeMs,
-        title: info.title || inspected.displayName || baseName,
-        projectId: info.projectId ? String(info.projectId) : '',
-        modIds: inspected.modIds || [],
-        detectedLoaders: inspected.detectedLoaders || []
-      });
+  // 1) shaderpacks/ ve resourcepacks/ klasörlerini tara (dosya + klasör paketler)
+  for (const sub of ['shaderpacks', 'resourcepacks']) {
+    const packDir = path.join(instDir, sub);
+    if (!fs.existsSync(packDir)) continue;
+    let packEntries = [];
+    try {
+      packEntries = fs.readdirSync(packDir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of packEntries) {
+      if (!e.isFile() && !e.isDirectory()) continue;
+      const enabled = !e.name.endsWith('.disabled');
+      const baseName = enabled ? e.name : e.name.slice(0, -'.disabled'.length);
+      if (sub === 'resourcepacks' && baseName === LUMORA_MENU_PACK_FILE) continue;
+      if (e.isFile() && !/\.(zip|jar)$/i.test(baseName)) continue;
+      const info = meta[baseName] || {};
+      registerPackMetaAndKeys(baseName, info);
     }
   }
 
-  const hasConnector = jarRecords.some((r) =>
-    r.modIds.some((id) => id === 'connector' || id === 'sinytra_connector')
-  );
+  // 2) mods/ klasörünü tara (çift mod + uyumsuz loader denetimi sadece mods/ üzerinde)
+  if (fs.existsSync(modsDir)) {
+    const entries = fs.readdirSync(modsDir, { withFileTypes: true }).filter((e) => e.isFile());
+    const byModId = new Map();
+    const byProjectId = new Map();
+    const jarRecords = [];
 
-  // Çift mod ve uyumsuz loader taraması (sadece etkin modlar)
-  for (const r of jarRecords) {
-    const primaryModId = r.modIds.find((id) => id && id !== 'examplemod' && id.length >= 2) || '';
-    if (primaryModId) {
-      if (!byModId.has(primaryModId)) byModId.set(primaryModId, []);
-      byModId.get(primaryModId).push(r);
-    } else if (r.projectId) {
-      if (!byProjectId.has(r.projectId)) byProjectId.set(r.projectId, []);
-      byProjectId.get(r.projectId).push(r);
-    }
+    for (const e of entries) {
+      const enabled = !e.name.endsWith('.disabled');
+      const baseName = enabled ? e.name : e.name.slice(0, -'.disabled'.length);
+      if (!/\.(jar|zip)$/i.test(baseName)) continue;
 
-    if (
-      r.detectedLoaders.length > 0 &&
-      instanceLoader &&
-      ['fabric', 'quilt', 'forge', 'neoforge'].includes(instanceLoader)
-    ) {
-      const okLoader =
-        r.detectedLoaders.includes(instanceLoader) ||
-        (instanceLoader === 'quilt' && r.detectedLoaders.includes('fabric')) ||
-        (hasConnector && (instanceLoader === 'forge' || instanceLoader === 'neoforge') && r.detectedLoaders.includes('fabric'));
-      if (!okLoader) {
-        wrongLoader.push({
-          fileName: r.fileName,
-          title: r.title,
-          detectedLoaders: r.detectedLoaders,
-          expectedLoader: instanceLoader
+      const fullPath = path.join(modsDir, e.name);
+      const stat = fs.statSync(fullPath);
+      const info = meta[baseName] || {};
+
+      if (info.projectId) projectIds.add(String(info.projectId));
+      if (info.modrinthProjectId) projectIds.add(String(info.modrinthProjectId));
+      if (info.cfProjectId) projectIds.add(String(info.cfProjectId));
+
+      const inspected = /\.jar$/i.test(baseName)
+        ? inspectInstalledModJar(fullPath)
+        : { modIds: info.modIds || [], displayName: info.title || '', detectedLoaders: info.detectedLoaders || [] };
+
+      const candidates = [
+        info.title,
+        info.slug,
+        inspected.displayName,
+        ...(inspected.modIds || []),
+        baseName.replace(/\.jar$/i, '').replace(/[-_+]\d.*$/, '')
+      ];
+      for (const c of candidates) {
+        const k = normalizeModKey(c);
+        if (k && k.length >= 3) normalizedKeys.add(k);
+      }
+
+      if (enabled && /\.jar$/i.test(baseName)) {
+        jarRecords.push({
+          fileName: e.name,
+          mtimeMs: stat.mtimeMs,
+          title: info.title || inspected.displayName || baseName,
+          projectId: info.projectId ? String(info.projectId) : '',
+          modIds: inspected.modIds || [],
+          detectedLoaders: inspected.detectedLoaders || []
         });
       }
     }
-  }
 
-  for (const groupMap of [byModId, byProjectId]) {
-    for (const [key, list] of groupMap.entries()) {
-      if (list.length < 2) continue;
-      const sorted = [...list].sort((a, b) => b.mtimeMs - a.mtimeMs);
-      const keep = sorted[0];
-      for (let i = 1; i < sorted.length; i++) {
-        duplicates.push({
-          fileName: sorted[i].fileName,
-          keepFileName: keep.fileName,
-          title: sorted[i].title,
-          key
-        });
+    const hasConnector = jarRecords.some((r) =>
+      r.modIds.some((id) => id === 'connector' || id === 'sinytra_connector')
+    );
+
+    for (const r of jarRecords) {
+      const primaryModId = r.modIds.find((id) => id && id !== 'examplemod' && id.length >= 2) || '';
+      if (primaryModId) {
+        if (!byModId.has(primaryModId)) byModId.set(primaryModId, []);
+        byModId.get(primaryModId).push(r);
+      } else if (r.projectId) {
+        if (!byProjectId.has(r.projectId)) byProjectId.set(r.projectId, []);
+        byProjectId.get(r.projectId).push(r);
+      }
+
+      if (
+        r.detectedLoaders.length > 0 &&
+        instanceLoader &&
+        ['fabric', 'quilt', 'forge', 'neoforge'].includes(instanceLoader)
+      ) {
+        const okLoader =
+          r.detectedLoaders.includes(instanceLoader) ||
+          (instanceLoader === 'quilt' && r.detectedLoaders.includes('fabric')) ||
+          (hasConnector && (instanceLoader === 'forge' || instanceLoader === 'neoforge') && r.detectedLoaders.includes('fabric'));
+        if (!okLoader) {
+          wrongLoader.push({
+            fileName: r.fileName,
+            title: r.title,
+            detectedLoaders: r.detectedLoaders,
+            expectedLoader: instanceLoader
+          });
+        }
+      }
+    }
+
+    for (const groupMap of [byModId, byProjectId]) {
+      for (const [key, list] of groupMap.entries()) {
+        if (list.length < 2) continue;
+        const sorted = [...list].sort((a, b) => b.mtimeMs - a.mtimeMs);
+        const keep = sorted[0];
+        for (let i = 1; i < sorted.length; i++) {
+          duplicates.push({
+            fileName: sorted[i].fileName,
+            keepFileName: keep.fileName,
+            title: sorted[i].title,
+            key
+          });
+        }
       }
     }
   }
@@ -901,11 +938,13 @@ ipcMain.handle('instance:content:list', (_e, { instanceId, type }) => {
   const entries = fs.readdirSync(targetDir, { withFileTypes: true });
   const items = [];
 
+  const allowFolderPack = type === 'shader' || type === 'resourcepack';
   for (const e of entries) {
-    if (!e.isFile()) continue;
+    if (!e.isFile() && !(allowFolderPack && e.isDirectory())) continue;
     const enabled = !e.name.endsWith('.disabled');
     const baseName = enabled ? e.name : e.name.slice(0, -'.disabled'.length);
-    if (!/\.(jar|zip)$/i.test(baseName)) continue;
+    if (type === 'resourcepack' && baseName === LUMORA_MENU_PACK_FILE) continue;
+    if (e.isFile() && !/\.(jar|zip)$/i.test(baseName)) continue;
 
     const fullPath = path.join(targetDir, e.name);
     const stat = fs.statSync(fullPath);
@@ -1627,9 +1666,7 @@ async function installModrinthProject({
     installedAt: Date.now()
   };
   saveModMetaFile(instDir, meta);
-  if ((projectType || 'mod') === 'mod') {
-    await enrichMetaWithCrossSourceIds(instDir, primaryFile.filename, destPath, meta[primaryFile.filename]);
-  }
+  await enrichMetaWithCrossSourceIds(instDir, primaryFile.filename, destPath, meta[primaryFile.filename]);
 
   const installedList = [primaryFile.filename];
 
@@ -5758,9 +5795,7 @@ async function installCurseForgeProject({
     installedAt: Date.now()
   };
   saveModMetaFile(instDir, meta);
-  if (projectType === 'mod') {
-    await enrichMetaWithCrossSourceIds(instDir, fileName, dest, meta[fileName]);
-  }
+  await enrichMetaWithCrossSourceIds(instDir, fileName, dest, meta[fileName]);
 
   const files = [fileName];
   const manualDeps = [];
@@ -5948,7 +5983,7 @@ function getInGameThemePalette(themeName = 'aurora', neonEnabled = false) {
       accentHex: neon ? '#7C5CFF' : '#5F75EE',
       bgHex: '#0A0D18',
       borderHex: neon ? '#32406A' : '#262F48',
-      auroraStrength: neon ? 0.92 : 0.38
+      auroraStrength: neon ? 0.62 : 0.28
     },
     emerald: {
       skyBase: [7, 15, 12],
@@ -5961,7 +5996,7 @@ function getInGameThemePalette(themeName = 'aurora', neonEnabled = false) {
       accentHex: neon ? '#10B981' : '#369D78',
       bgHex: '#08120E',
       borderHex: '#1F3A2F',
-      auroraStrength: neon ? 0.88 : 0.36
+      auroraStrength: neon ? 0.60 : 0.26
     },
     nether: {
       skyBase: [16, 7, 9],
@@ -5974,7 +6009,7 @@ function getInGameThemePalette(themeName = 'aurora', neonEnabled = false) {
       accentHex: neon ? '#FF4D4D' : '#C95858',
       bgHex: '#13080A',
       borderHex: '#3D1E22',
-      auroraStrength: neon ? 0.88 : 0.36
+      auroraStrength: neon ? 0.60 : 0.26
     },
     cyber: {
       skyBase: [10, 7, 20],
@@ -5987,7 +6022,7 @@ function getInGameThemePalette(themeName = 'aurora', neonEnabled = false) {
       accentHex: neon ? '#FF2A85' : '#9567D8',
       bgHex: '#0A0714',
       borderHex: '#32244D',
-      auroraStrength: neon ? 0.92 : 0.36
+      auroraStrength: neon ? 0.62 : 0.26
     },
     frost: {
       skyBase: [7, 13, 22],
@@ -6000,7 +6035,7 @@ function getInGameThemePalette(themeName = 'aurora', neonEnabled = false) {
       accentHex: neon ? '#38BDF8' : '#4C9ED9',
       bgHex: '#071019',
       borderHex: '#1E344D',
-      auroraStrength: neon ? 0.88 : 0.36
+      auroraStrength: neon ? 0.60 : 0.26
     }
   };
   return { ...(presets[t] || presets.aurora), name: t, neon };
@@ -6156,6 +6191,8 @@ function generateModernButtonPng(mode, w = 200, h = 24, palette = getInGameTheme
       }
 
       const isBorder = x === 0 || y === 0 || x === w - 1 || y === h - 1;
+      const isInnerTop = y === 1 && x >= 1 && x <= w - 2;
+      const isInnerBottom = y === h - 2 && x >= 1 && x <= w - 2;
       const isLeftAccent = x <= 2 && y >= 2 && y <= h - 3;
 
       if (mode === 'disabled') {
@@ -6164,38 +6201,41 @@ function generateModernButtonPng(mode, w = 200, h = 24, palette = getInGameTheme
         rgba[idx + 2] = isBorder ? 68 : 28;
         rgba[idx + 3] = isBorder ? 150 : 135;
       } else if (mode === 'primary' || mode === 'primary_hover') {
-        const boost = mode === 'primary_hover' ? 22 : 0;
-        const mix = palette.neon ? nx * 0.55 : 0.15 * nx;
-        const pr = Math.round(ar * (1 - mix) + a2r * mix + (1 - ny) * 10 + boost);
-        const pg = Math.round(ag * (1 - mix) + a2g * mix + (1 - ny) * 10 + boost);
-        const pb = Math.round(ab * (1 - mix) + a2b * mix + (1 - ny) * 10 + boost);
+        const boost = mode === 'primary_hover' ? 18 : 0;
+        const mix = palette.neon ? nx * 0.38 : 0.12 * nx;
+        const bevel = isInnerTop ? 24 : isInnerBottom ? -26 : 0;
+        const pr = Math.max(0, Math.round(ar * (1 - mix) + a2r * mix + (1 - ny) * 8 + boost + bevel));
+        const pg = Math.max(0, Math.round(ag * (1 - mix) + a2g * mix + (1 - ny) * 8 + boost + bevel));
+        const pb = Math.max(0, Math.round(ab * (1 - mix) + a2b * mix + (1 - ny) * 8 + boost + bevel));
         rgba[idx] = Math.min(255, pr);
         rgba[idx + 1] = Math.min(255, pg);
         rgba[idx + 2] = Math.min(255, pb);
-        rgba[idx + 3] = isBorder ? 255 : 242;
+        rgba[idx + 3] = isBorder ? 255 : 246;
       } else if (mode === 'highlighted') {
         if (isBorder || isLeftAccent) {
-          rgba[idx] = Math.min(255, Math.round(ar * 0.8 + a2r * 0.2));
-          rgba[idx + 1] = Math.min(255, Math.round(ag * 0.8 + a2g * 0.2));
-          rgba[idx + 2] = Math.min(255, Math.round(ab * 0.8 + a2b * 0.2));
+          rgba[idx] = Math.min(255, Math.round(ar * 0.78 + a2r * 0.22));
+          rgba[idx + 1] = Math.min(255, Math.round(ag * 0.78 + a2g * 0.22));
+          rgba[idx + 2] = Math.min(255, Math.round(ab * 0.78 + a2b * 0.22));
           rgba[idx + 3] = isBorder ? 215 : 255;
         } else {
-          rgba[idx] = Math.round(22 + (1 - ny) * 8 + ar * 0.05);
-          rgba[idx + 1] = Math.round(26 + (1 - ny) * 10 + ag * 0.05);
-          rgba[idx + 2] = Math.round(38 + (1 - ny) * 12 + ab * 0.06);
-          rgba[idx + 3] = 234;
+          const bevel = isInnerTop ? 14 : isInnerBottom ? -12 : 0;
+          rgba[idx] = Math.max(0, Math.min(255, Math.round(24 + (1 - ny) * 6 + bevel)));
+          rgba[idx + 1] = Math.max(0, Math.min(255, Math.round(28 + (1 - ny) * 7 + bevel)));
+          rgba[idx + 2] = Math.max(0, Math.min(255, Math.round(38 + (1 - ny) * 8 + bevel)));
+          rgba[idx + 3] = 240;
         }
       } else {
         if (isBorder) {
           rgba[idx] = 255;
           rgba[idx + 1] = 255;
           rgba[idx + 2] = 255;
-          rgba[idx + 3] = 42;
+          rgba[idx + 3] = 48;
         } else {
-          rgba[idx] = Math.round(12 + (1 - ny) * 6 + palette.skyBase[0] * 0.25);
-          rgba[idx + 1] = Math.round(14 + (1 - ny) * 7 + palette.skyBase[1] * 0.25);
-          rgba[idx + 2] = Math.round(20 + (1 - ny) * 8 + palette.skyBase[2] * 0.25);
-          rgba[idx + 3] = 214;
+          const bevel = isInnerTop ? 12 : isInnerBottom ? -10 : 0;
+          rgba[idx] = Math.max(0, Math.min(255, Math.round(15 + (1 - ny) * 5 + palette.skyBase[0] * 0.2 + bevel)));
+          rgba[idx + 1] = Math.max(0, Math.min(255, Math.round(18 + (1 - ny) * 5 + palette.skyBase[1] * 0.2 + bevel)));
+          rgba[idx + 2] = Math.max(0, Math.min(255, Math.round(25 + (1 - ny) * 6 + palette.skyBase[2] * 0.2 + bevel)));
+          rgba[idx + 3] = 228;
         }
       }
     }
@@ -6935,7 +6975,9 @@ function setMenuPackInOptions(optionsPath, enable) {
   packs = packs.filter((p) => p !== LUMORA_MENU_PACK_ENTRY);
   if (enable) {
     if (!packs.includes('vanilla')) packs.unshift('vanilla');
-    packs.push(LUMORA_MENU_PACK_ENTRY);
+    const vanillaIdx = packs.indexOf('vanilla');
+    // Kullanıcının kendi kaynak paketlerinin ALTINDA kalsın ki kullanıcı seçimleri ezilmesin
+    packs.splice(vanillaIdx + 1, 0, LUMORA_MENU_PACK_ENTRY);
   }
   const newLine = `resourcePacks:${JSON.stringify(packs)}`;
   if (idx !== -1) lines[idx] = newLine;

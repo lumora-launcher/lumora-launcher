@@ -167,6 +167,36 @@ document.querySelectorAll('#settingsTabs .sub-tab').forEach((b) => {
   b.onclick = () => setSettingsSubTab(b.dataset.stab);
 });
 
+const NAV_PAGE_ORDER = ['home', 'instances', 'modrinth', 'servers', 'news', 'settings', 'updates', 'console'];
+let lastActivePageIndex = 0;
+let launchReadyTimer = null;
+
+function updateNavIndicator() {
+  const ind = $('navIndicator');
+  const nav = $('mainNavBar');
+  if (!ind || !nav) return;
+  const activeBtn = nav.querySelector('.nav-btn.primary-nav.active');
+  if (!activeBtn || document.documentElement.getAttribute('data-layout') === 'compact') {
+    ind.style.opacity = '0';
+    return;
+  }
+  const navRect = nav.getBoundingClientRect();
+  const btnRect = activeBtn.getBoundingClientRect();
+  if (!btnRect.width) {
+    ind.style.opacity = '0';
+    return;
+  }
+  const x = Math.round(btnRect.left - navRect.left + 8);
+  const w = Math.max(18, Math.round(btnRect.width - 16));
+  ind.style.width = `${w}px`;
+  ind.style.transform = `translateX(${x}px)`;
+  ind.style.opacity = '1';
+}
+
+window.addEventListener('resize', () => {
+  requestAnimationFrame(updateNavIndicator);
+});
+
 function navigateTo(page) {
   let targetPage = page;
   if (page === 'appearance') {
@@ -175,13 +205,29 @@ function navigateTo(page) {
   } else if (page === 'settings') {
     setSettingsSubTab('general');
   }
+  const newIdx = NAV_PAGE_ORDER.indexOf(targetPage);
+  const dirClass =
+    newIdx === -1 || newIdx === lastActivePageIndex
+      ? ''
+      : newIdx > lastActivePageIndex
+      ? 'enter-from-right'
+      : 'enter-from-left';
+  if (newIdx !== -1) lastActivePageIndex = newIdx;
+
   document.body.dataset.activePage = targetPage;
   document.querySelectorAll('.nav-btn[data-page]').forEach((b) => {
     b.classList.toggle('active', b.dataset.page === targetPage);
   });
   document.querySelectorAll('.page').forEach((p) => {
-    p.classList.toggle('active', p.id === `page-${targetPage}`);
+    p.classList.remove('enter-from-right', 'enter-from-left');
+    const isTarget = p.id === `page-${targetPage}`;
+    p.classList.toggle('active', isTarget);
+    if (isTarget && dirClass) {
+      void p.offsetWidth;
+      p.classList.add(dirClass);
+    }
   });
+  requestAnimationFrame(updateNavIndicator);
   if (targetPage === 'home') {
     startHomeHeroSkinLoop();
   } else {
@@ -218,32 +264,47 @@ async function checkNetworkStatus() {
   }
 }
 
-// ---------------- Açılış Animasyonu (Splash) ----------------
+// ---------------- Açılış Animasyonu (Splash — Cube Assembly) ----------------
 function playSplashIntro(force = false) {
   const splash = $('splash');
   const fill = $('splashFill');
   const status = $('splashStatus');
-  if (!force && settings.splashEnabled === false) {
+  const chip = $('splashProfileChip');
+  if (!force && (settings.splashEnabled === false || settings.animationStyle === 'off')) {
     splash.classList.add('hide');
     return;
   }
+  splash.classList.add('hide');
+  void splash.offsetWidth;
   splash.classList.remove('hide');
-  fill.style.width = '15%';
-  status.textContent = sys.isBeta ? 'Lumora Beta önizleme çekirdeği başlatılıyor...' : 'Lumora çekirdeği başlatılıyor...';
+
+  const inst = getActiveInstance();
+  if (chip) {
+    if (inst && inst.name) {
+      chip.textContent = `${inst.name} · ${inst.mcVersion}`;
+      chip.classList.remove('hidden');
+    } else {
+      chip.classList.add('hidden');
+    }
+  }
+
+  fill.style.width = '20%';
+  status.textContent = sys.isBeta ? 'Lumora Beta çekirdeği hazırlanıyor...' : 'Lumora çekirdeği hazırlanıyor...';
 
   setTimeout(() => {
-    fill.style.width = '55%';
-    status.textContent = 'İzole profiller ve Modrinth bağlantısı hazırlanıyor...';
-  }, 450);
+    fill.style.width = '68%';
+    status.textContent = 'Profiller ve içerik önbelleği yükleniyor...';
+  }, 340);
 
   setTimeout(() => {
     fill.style.width = '100%';
     status.textContent = 'Hazır!';
-  }, 950);
+  }, 720);
 
   setTimeout(() => {
     splash.classList.add('hide');
-  }, 1450);
+    requestAnimationFrame(updateNavIndicator);
+  }, 1050);
 }
 
 // ---------------- Tema, Düzen ve Animasyonlar ----------------
@@ -271,17 +332,35 @@ function applyLayout(layout) {
   document.querySelectorAll('#layoutGrid .layout-card').forEach((card) => {
     card.classList.toggle('active', card.dataset.layout === l);
   });
+  requestAnimationFrame(updateNavIndicator);
+}
+
+function applyAnimationStyle(style) {
+  const s = ['balanced', 'classic', 'off'].includes(style) ? style : 'balanced';
+  document.documentElement.setAttribute('data-anim-style', s);
+  document.querySelectorAll('#animationStyleGroup [data-animstyle]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.animstyle === s);
+  });
+  if ($('animationsEnabled')) {
+    $('animationsEnabled').checked = s !== 'off';
+  }
+  applyAnimations(s !== 'off');
 }
 
 function applyAnimations(enabled) {
   document.documentElement.setAttribute('data-animations', enabled ? 'on' : 'off');
+  if (!enabled) {
+    document.documentElement.setAttribute('data-anim-style', 'off');
+  } else if (document.documentElement.getAttribute('data-anim-style') === 'off') {
+    document.documentElement.setAttribute('data-anim-style', 'balanced');
+  }
   if (enabled && (document.body.dataset.activePage || 'home') === 'home') {
     startHomeHeroSkinLoop();
   } else {
     stopHomeHeroSkinLoop();
     drawHomeHeroSkinFrame(performance.now());
   }
-  if (enabled && settings.snowEnabled !== false) {
+  if (enabled && settings.snowEnabled !== false && document.documentElement.getAttribute('data-anim-style') === 'balanced') {
     startSnowLoop();
   } else {
     stopSnowLoop();
@@ -426,8 +505,17 @@ document.querySelectorAll('#layoutGrid .layout-card').forEach((card) => {
 });
 
 $('animationsEnabled').addEventListener('change', (e) => {
-  applyAnimations(e.target.checked);
-  persist({ animationsEnabled: e.target.checked });
+  const nextStyle = e.target.checked ? (settings.animationStyle === 'classic' ? 'classic' : 'balanced') : 'off';
+  applyAnimationStyle(nextStyle);
+  persist({ animationsEnabled: e.target.checked, animationStyle: nextStyle });
+});
+
+document.querySelectorAll('#animationStyleGroup [data-animstyle]').forEach((btn) => {
+  btn.onclick = () => {
+    const s = btn.dataset.animstyle;
+    applyAnimationStyle(s);
+    persist({ animationStyle: s, animationsEnabled: s !== 'off' });
+  };
 });
 
 $('splashEnabled').addEventListener('change', (e) => {
@@ -798,6 +886,7 @@ const homeHeroSkinState = {
   isDragging: false,
   dragStartX: 0,
   dragStartYaw: -0.44,
+  launchPulseUntil: 0,
   rafId: null,
   lastTick: 0,
   t0: performance.now()
@@ -809,11 +898,17 @@ function drawHomeHeroSkinFrame(nowMs = performance.now()) {
   const skinCanvas = homeHeroSkinState.skinCanvas || createFallbackSkinCanvas(homeHeroSkinState.model || 'classic');
   const animOn = document.documentElement.getAttribute('data-animations') !== 'off';
   const elapsed = (nowMs - homeHeroSkinState.t0) / 1000;
+  const pulseRemaining = homeHeroSkinState.launchPulseUntil - nowMs;
+  const pulseNorm = animOn && pulseRemaining > 0 ? Math.min(1, pulseRemaining / 950) : 0;
+  const hopWave = pulseNorm > 0 ? Math.sin((1 - pulseNorm) * Math.PI * 2) * 0.24 : 0;
   const liveYaw =
     animOn && !homeHeroSkinState.isDragging
-      ? homeHeroSkinState.yaw + Math.sin(elapsed * 0.9) * 0.14
+      ? homeHeroSkinState.yaw + Math.sin(elapsed * 0.9) * 0.14 + hopWave * 0.5
       : homeHeroSkinState.yaw;
-  const liveSwing = animOn && !homeHeroSkinState.isDragging ? Math.sin(elapsed * 1.65) * 0.18 : 0.22;
+  const liveSwing =
+    animOn && !homeHeroSkinState.isDragging
+      ? Math.sin(elapsed * 1.65) * 0.18 + (pulseNorm > 0 ? Math.sin((1 - pulseNorm) * Math.PI * 4) * 0.48 : 0)
+      : 0.22;
 
   renderSkinBodyToCanvas(canvas, skinCanvas, {
     model: homeHeroSkinState.model || 'classic',
@@ -3835,16 +3930,38 @@ window.api.onLog(({ level, msg }) => {
 });
 
 window.api.onState((state) => {
+  const bar = $('progressBar');
+  const ribbon = $('launchReadyRibbon');
   if (state === 'preparing') {
     playBtn.disabled = true;
+    playBtn.classList.add('is-preparing');
+    playBtn.classList.remove('is-launched');
     playBtn.querySelector('.play-label').textContent = 'HAZIRLANIYOR';
+    if (bar) bar.classList.add('preparing-wave');
+    if (ribbon) ribbon.classList.add('hidden');
+    homeHeroSkinState.launchPulseUntil = performance.now() + 950;
+    startHomeHeroSkinLoop();
     setProgress('Profil ve mod yükleyici hazırlanıyor...', null);
   } else if (state === 'running') {
-    playBtn.querySelector('.play-label').textContent = 'OYUNDA';
+    playBtn.classList.remove('is-preparing');
+    playBtn.classList.add('is-launched');
+    playBtn.querySelector('.play-label').textContent = '✓ OYUNDA';
+    if (bar) bar.classList.remove('preparing-wave');
+    if (ribbon) {
+      ribbon.classList.remove('hidden');
+      clearTimeout(launchReadyTimer);
+      launchReadyTimer = setTimeout(() => ribbon.classList.add('hidden'), 3200);
+    }
+    document.body.classList.add('launch-handoff');
+    setTimeout(() => document.body.classList.remove('launch-handoff'), 750);
     setProgress('Oyun başlatıldı, iyi eğlenceler!', 100);
     setTimeout(() => progressWrap.classList.remove('show'), 3000);
   } else if (state === 'closed') {
     playBtn.disabled = false;
+    playBtn.classList.remove('is-preparing', 'is-launched');
+    document.body.classList.remove('launch-handoff');
+    if (bar) bar.classList.remove('preparing-wave');
+    if (ribbon) ribbon.classList.add('hidden');
     playBtn.querySelector('.play-label').textContent = 'OYNA';
     progressWrap.classList.remove('show');
     refreshInstances();
@@ -3937,9 +4054,12 @@ $('titlebarLangSelect').addEventListener('change', (e) => {
   if ($('snowEnabled')) $('snowEnabled').checked = settings.snowEnabled !== false;
   if ($('autoLumoraClientUi')) $('autoLumoraClientUi').checked = settings.autoLumoraClientUi !== false;
   applyNeonEffects(!!settings.neonEffectsEnabled);
-  applyAnimations(settings.animationsEnabled !== false);
+  const initAnimStyle =
+    settings.animationStyle || (settings.animationsEnabled === false ? 'off' : 'balanced');
+  applyAnimationStyle(initAnimStyle);
   applySnowEffect(settings.snowEnabled !== false);
   playSplashIntro(false);
+  requestAnimationFrame(updateNavIndicator);
 
   $('username').value = settings.username || '';
   validateUsername();

@@ -2610,6 +2610,62 @@
     if (EXTRA_TRANSLATIONS[k]) Object.assign(EXTRA_TRANSLATIONS[k], obj);
   }
 
+  const V230_TRANSLATIONS = {
+    tr: {
+      anim_style_lbl: 'Animasyon Modu',
+      anim_opt_balanced: 'Dengeli (Önerilen)',
+      anim_opt_classic: 'Sade Klasik',
+      anim_opt_off: 'Kapalı',
+      launch_ready_text: 'Oyun Başlatıldı — İyi Oyunlar!'
+    },
+    en: {
+      anim_style_lbl: 'Animation Style',
+      anim_opt_balanced: 'Balanced (Recommended)',
+      anim_opt_classic: 'Classic Minimal',
+      anim_opt_off: 'Off',
+      launch_ready_text: 'Game Launched — Have Fun!'
+    },
+    de: {
+      anim_style_lbl: 'Animationsstil',
+      anim_opt_balanced: 'Ausgewogen',
+      anim_opt_classic: 'Klassisch Schlicht',
+      anim_opt_off: 'Aus',
+      launch_ready_text: 'Spiel gestartet — Viel Spaß!'
+    },
+    es: {
+      anim_style_lbl: 'Estilo de animación',
+      anim_opt_balanced: 'Equilibrado',
+      anim_opt_classic: 'Clásico Minimal',
+      anim_opt_off: 'Apagado',
+      launch_ready_text: 'Juego iniciado — ¡A divertirse!'
+    },
+    ru: {
+      anim_style_lbl: 'Стиль анимаций',
+      anim_opt_balanced: 'Сбалансированный',
+      anim_opt_classic: 'Классический',
+      anim_opt_off: 'Выкл',
+      launch_ready_text: 'Игра запущена — Приятной игры!'
+    },
+    fr: {
+      anim_style_lbl: 'Style d’animation',
+      anim_opt_balanced: 'Équilibré',
+      anim_opt_classic: 'Classique Sobre',
+      anim_opt_off: 'Désactivé',
+      launch_ready_text: 'Jeu lancé — Bon jeu !'
+    },
+    pt: {
+      anim_style_lbl: 'Estilo de animação',
+      anim_opt_balanced: 'Equilibrado',
+      anim_opt_classic: 'Clássico Simples',
+      anim_opt_off: 'Desligado',
+      launch_ready_text: 'Jogo iniciado — Bom jogo!'
+    }
+  };
+
+  for (const [k, obj] of Object.entries(V230_TRANSLATIONS)) {
+    if (EXTRA_TRANSLATIONS[k]) Object.assign(EXTRA_TRANSLATIONS[k], obj);
+  }
+
   for (const [k, obj] of Object.entries(EXTRA_TRANSLATIONS)) {
     if (TRANSLATIONS[k]) Object.assign(TRANSLATIONS[k], obj);
   }
@@ -2815,6 +2871,11 @@
     setText('#btnResetJavaAuto', d.java_reset_auto);
     setText('#lblInstJavaSelect', d.lbl_inst_java);
     setText('#instJavaSelect option[value=""]', d.inst_java_auto);
+    setText('#lblAnimStyle', d.anim_style_lbl);
+    setText('#animOptBalanced', d.anim_opt_balanced);
+    setText('#animOptClassic', d.anim_opt_classic);
+    setText('#animOptOff', d.anim_opt_off);
+    setText('#launchReadyText', d.launch_ready_text);
     setText('#modDetailDepsTitle', d.md_deps_title);
     setText('#btnModDetailOpenWeb', d.md_open_web);
 
